@@ -17,7 +17,7 @@ jobs:
       pull-requests: write
     steps:
       - name: Run release-please
-        uses: googleapis/release-please-action@45996ed1f6d02564a971a2fa1b5860e934307cf7 # v5.0.0
+        uses: googleapis/release-please-action@668c1de704f17c706ec89857d41bc761a4835d9a # v5.0.2
         with:
           # BOT_TOKEN, not GITHUB_TOKEN: a pull request opened by the latter triggers no
           # workflow, so the release pull request would never get a CI run.
