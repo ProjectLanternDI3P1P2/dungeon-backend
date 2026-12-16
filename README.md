@@ -264,7 +264,7 @@ are in [docs/GIT_RULES.md](./docs/GIT_RULES.md).
 | `ci.yaml` | PR to `dev` / `main`, push to `main` | Calls the reusable lint, test and build workflows |
 | `commitlint.yaml` | PR to `dev` / `main` | Checks every commit message of the pull request |
 | `sonar.yaml` | PR and push to `dev`, except Dependabot | Builds and tests under the SonarScanner for .NET, uploads coverage |
-| `security.yml` | PR to `dev` / `main`, push to `main` | Trivy filesystem scan, zizmor workflow audit |
+| `security.yml` | PR to `dev` / `main`, push to `main` | Trivy scan of the built image (blocks on CRITICAL), zizmor workflow audit |
 | `release-please.yaml` | push to `main` | Maintains the release pull request |
 | `back-merge.yaml` | after a release | Opens and merges `main` → `dev` |
 

@@ -1,0 +1,61 @@
+name: Build and scan image
+
+# Same gate as combat-backend: scan the image that would be delivered, not only the
+# repository files. A filesystem scan of a .NET repository finds next to nothing before
+# a restore, while the image holds the base OS packages and every published assembly.
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+  packages: read
+
+jobs:
+  image:
+    name: Trivy image gate (CRITICAL)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          driver: docker
+
+      # The production Dockerfile, built exactly as the CD builds it, but never pushed.
+      - name: Build the final runtime image without publishing
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          platforms: linux/amd64
+          load: true
+          push: false
+          tags: dungeon-scanned:${{ github.sha }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+          secrets: |
+            github_packages_credentials=Username=${{ github.actor }};Password=${{ github.token }};ValidAuthenticationTypes=Basic
+
+      # CRITICAL only: HIGH findings are mostly transitive and would block every pull
+      # request until the backlog is cleared. Unfixed CRITICAL ones are rejected too.
+      # Failure blocks the required pull request check.
+      - name: Reject CRITICAL vulnerabilities in the final image
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        env:
+          TRIVY_IMAGE_SRC: docker
+        with:
+          scan-type: image
+          image-ref: dungeon-scanned:${{ github.sha }}
+          scanners: vuln
+          vuln-type: os,library
+          severity: CRITICAL
+          exit-code: '1'
+          ignore-unfixed: false
+          format: table
+          # Avoid saving scanner caches from pull requests.
+          cache: false

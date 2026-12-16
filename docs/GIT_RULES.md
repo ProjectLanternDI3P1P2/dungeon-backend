@@ -78,7 +78,7 @@ Hooks can be skipped with `--no-verify`. CI runs the same checks and cannot be.
 | `Test / dotnet test` | yes |
 | `Build / dotnet build` | yes |
 | `Commitlint` | yes |
-| `Trivy Security Scan` | yes (reports, never fails) |
+| `Trivy Security Scan` | yes (fails on a CRITICAL vulnerability in the built image) |
 | `GitHub Actions audit` (zizmor) | yes |
 | `SonarQube Cloud scan` | yes (fails when the quality gate fails; skipped on Dependabot pull requests, which counts as a success) |
 

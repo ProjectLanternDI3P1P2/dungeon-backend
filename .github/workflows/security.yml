@@ -9,27 +9,30 @@ on:
   workflow_dispatch:
 
 jobs:
-  trivy:
-    name: Trivy Security Scan
+  scan-image:
+    name: Build and scan image
     permissions:
       contents: read
+      packages: read
+    uses: ./.github/workflows/_image.yaml
+
+  # Keeps the check name the dev and main rulesets already require, so making Trivy
+  # blocking needs no change to branch protection.
+  trivy:
+    name: Trivy Security Scan
+    needs: scan-image
+    if: always()
+    permissions: {}
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          persist-credentials: false
-
-      # exit-code 0: reports without blocking. Raise it to 1 once the backlog of
-      # transitive findings is under control.
-      - name: Run Trivy vulnerability scanner (filesystem)
-        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
-        with:
-          scan-type: fs
-          scan-ref: .
-          severity: CRITICAL,HIGH
-          exit-code: 0
-          format: table
+      - name: Require a successful image scan
+        env:
+          SCAN_RESULT: ${{ needs.scan-image.result }}
+        run: |
+          if [ "$SCAN_RESULT" != "success" ]; then
+            echo "Image build or CRITICAL vulnerability scan failed: $SCAN_RESULT" >&2
+            exit 1
+          fi
 
   zizmor:
     name: GitHub Actions audit
