@@ -23,20 +23,33 @@ public sealed class RewardGrpcClient(
     )
     {
         RewardGrpcClientOptions settings = options.Value;
-        ChestLootReply reply = await client.GenerateChestLootAsync(
-            new GenerateChestLootRequest
-            {
-                CommandId = commandId.ToString(),
-                DungeonRunId = dungeonRunId.ToString(),
-                ChestId = chestId.ToString(),
-                Floor = floor,
-                Difficulty = difficulty,
-            },
-            new CallOptions(
-                deadline: DateTime.UtcNow.AddSeconds(settings.TimeoutSeconds),
-                cancellationToken: cancellationToken
-            )
-        );
+        ChestLootReply reply;
+        try
+        {
+            reply = await client.GenerateChestLootAsync(
+                new GenerateChestLootRequest
+                {
+                    CommandId = commandId.ToString(),
+                    DungeonRunId = dungeonRunId.ToString(),
+                    ChestId = chestId.ToString(),
+                    Floor = floor,
+                    Difficulty = difficulty,
+                },
+                new CallOptions(
+                    deadline: DateTime.UtcNow.AddSeconds(settings.TimeoutSeconds),
+                    cancellationToken: cancellationToken
+                )
+            );
+        }
+        catch (RpcException exception)
+        {
+            // Rewards down, deadline exceeded or a refusal: the chest stays closed and the client
+            // retries with the same command, hence the same cause key.
+            throw new RewardsUnavailableException(
+                $"Rewards could not generate the chest loot ({exception.StatusCode}): {exception.Status.Detail}",
+                exception
+            );
+        }
 
         return new ChestLoot(
             Guid.Parse(reply.RewardId),

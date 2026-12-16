@@ -32,6 +32,12 @@ public interface IDungeonRunRepository
     Task LockGameSessionAsync(Guid gameSessionId, CancellationToken cancellationToken);
 
     /// <summary>
+    /// Serializes the commands of a run that must see each other, such as two players opening the
+    /// same chest: held until the command transaction ends.
+    /// </summary>
+    Task LockRunAsync(Guid runId, CancellationToken cancellationToken);
+
+    /// <summary>
     /// Registers a command in the current transaction. Returns false for a replay of an
     /// accepted command and refuses reuse of its id with a different request.
     /// </summary>

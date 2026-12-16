@@ -539,11 +539,10 @@ public sealed class DungeonRun
     /// <summary>
     /// Opens the chest represented by an <see cref="ElementType.Item"/> on the current floor.
     /// Refused while an encounter is open: the party fights before it loots.
-    /// The party must stand on the chest tile or one of its eight neighbouring tiles. Retrying a
-    /// successfully opened chest is harmless:
-    /// it returns <see langword="false"/> without consuming another turn.
+    /// The party must stand on the chest tile or one of its eight neighbouring tiles. A chest opens
+    /// once: opening it again is refused (<see cref="ChestAlreadyOpenedException"/>).
     /// </summary>
-    public bool OpenChest(Guid elementId, GeneratedDungeon dungeon, DateTimeOffset openedAt)
+    public void OpenChest(Guid elementId, GeneratedDungeon dungeon, DateTimeOffset openedAt)
     {
         DungeonFloor floor = GetCurrentFloor(dungeon);
         if (OpenEncounter is RunEncounter fight)
@@ -571,12 +570,11 @@ public sealed class DungeonRun
             )
         )
         {
-            return false;
+            throw new ChestAlreadyOpenedException(Id, CurrentFloor, elementId);
         }
 
         OpenedChests.Add(new OpenedChest(Id, CurrentFloor, elementId, openedAt));
         Turn++;
-        return true;
     }
 
     private DungeonFloor GetCurrentFloor(GeneratedDungeon dungeon)
