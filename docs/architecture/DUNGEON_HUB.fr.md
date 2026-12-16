@@ -56,6 +56,7 @@ d'erreur métier : un refus est une réponse `accepted: false`.
 | `JoinDungeon` | `{ dungeonId }` | Vérifie que le joueur (`X-User-Id`) est dans le roster, puis rejoint le groupe `dungeon:{dungeonId}` et renvoie le snapshot courant. Refusé (`forbidden`, sans snapshot) sinon. Rappeler pour se resynchroniser (après reconnexion, conflit, etc.). Obligatoire avant toute commande : une connexion n'envoie des commandes qu'aux runs qu'elle a rejoints. |
 | `MoveHero` | `{ commandId, dungeonId, direction }` | Une tuile, un tour, puis le tour des mobs. `direction` : `north`, `east`, `south`, `west`. Entrer dans la grille ouverte de la salle du boss fait descendre à l'étage suivant. |
 | `RetryEncounter` | `{ commandId, dungeonId }` | Redemande à Combat le combat d'une rencontre `pending` ou `failed`, avec la **même** clé d'idempotence (jamais un second combat). `JoinDungeon` relance aussi une rencontre en attente. |
+| `OpenChest` | `{ commandId, dungeonId, elementId }` | Ouvre le coffre (élément `item` de l'étage courant) sur la case du groupe ou une case voisine. **Une seule ouverture par coffre et par run** : voir « Coffres ». Le butin revient dans `loot` de la réponse à l'ouvreur ; tout le groupe reçoit le snapshot (`openedChestElementIds`). |
 | `SpawnMob` | `{ commandId, dungeonId, kind, x, y }` | **Debug.** Pose un mob (`zombie`, `mage`, `goblin`, `bat`) sur une case de sol libre d'une salle. Refusé (`refused`) hors de l'environnement `Development`, puis hors du bac à sable : en `Development` seulement, la seed réservée `0000000SANDBX` génère, sur chaque étage, deux salles nues (le départ au sud, une salle vide au nord) puis les cinq salles easter egg, en colonne et reliées par des couloirs droits, sans ennemi ni boss ; ailleurs, c'est une seed ordinaire. Les mobs ne jouent pas au spawn mais au prochain déplacement du héros. |
 
 `dungeonId` = `runId` renvoyé par `CreateDungeonRun` (gRPC) ou par
@@ -111,6 +112,26 @@ de changement de salle séparée : un changement de salle, c'est un pas sur une 
   reconnexion) rappelle `JoinDungeon` et retrouve l'état exact par le snapshot
   complet.
 
+### Coffres
+
+- **Une fois par run** : un coffre déjà ouvert est refusé (`refused`, « already
+  opened ») sans redemander de butin à Rewards. Deux membres qui ouvrent le même
+  coffre en même temps sont sérialisés sur le run : l'un l'ouvre, l'autre reçoit
+  ce refus.
+- **Clé de cause stable** : Rewards reçoit comme `command_id` un UUID v5 de
+  `run/étage/coffre`. Toute tentative pour ce coffre de ce run envoie la même clé,
+  et deux runs d'une même seed n'en partagent jamais.
+- **Rewards indisponible** : `unavailable`, le coffre reste fermé et rien n'a
+  changé. Rejouer avec le **même** `commandId` : la même clé est renvoyée, Rewards
+  ne donne jamais deux fois le butin.
+- **Rejeu** d'un `OpenChest` accepté : renvoie le même butin (Rewards idempotent)
+  sans rouvrir ni consommer de tour.
+- **Pendant un combat** : `inCombat`.
+- **Destinataires du butin** : le contrat Rewards (`GenerateChestLootRequest`)
+  n'a pas encore de champ pour eux ; à ajouter côté Rewards.
+- L'API HTTP `POST /api/v1/dungeon-runs/{runId}/chests/{elementId}/open` suit
+  les mêmes règles (409 déjà ouvert, 503 Rewards indisponible), sans `commandId`.
+
 ## 3. Événement (serveur → client)
 
 | Événement | Payload | Quand |
@@ -128,12 +149,18 @@ effet.
   "commandId": "0192f1c4-...",
   "accepted": true,
   "error": null,
-  "snapshot": { "...": "voir §5" }
+  "snapshot": { "...": "voir §5" },
+  "loot": null
 }
 ```
 
-Codes de refus : `validation`, `notFound`, `refused`, `conflict`, `internal`, et
-`inCombat` (un combat est en cours : ni déplacement ni coffre avant son issue).
+`loot` : le butin renvoyé par Rewards, seulement dans la réponse acceptée d'un
+`OpenChest` (`{ rewardId, chestId, floor, difficulty, alreadyGenerated, items:
+[{ itemId, name, rarity, quantity }] }`), `null` sinon.
+
+Codes de refus : `validation`, `notFound`, `refused`, `conflict`, `internal`,
+`inCombat` (un combat est en cours : ni déplacement ni coffre avant son issue) et
+`unavailable` (Rewards n'a pas répondu : rien n'a changé).
 
 Refus :
 
@@ -153,6 +180,8 @@ Refus :
 | `forbidden` | 403 | Joueur hors du roster du run, ou commande sur un run que la connexion n'a pas rejoint. Aucun état du run n'est renvoyé | Revenir au lobby, ou `JoinDungeon` d'abord |
 | `refused` | 409 | Règle de jeu : mur, eau, lave, grille fermée, pas vers un mob, run terminé, run d'une ancienne version du générateur | Afficher, rien n'a changé |
 | `conflict` | 409 | Deux commandes simultanées sur le même run | `JoinDungeon` puis rejouer avec un **nouveau** `commandId` |
+| `inCombat` | 409 | Une rencontre est ouverte : ni déplacement ni coffre | Attendre l'issue du combat |
+| `unavailable` | 503 | Rewards n'a pas répondu à l'ouverture d'un coffre ; le coffre reste fermé | Rejouer avec le **même** `commandId` |
 | `internal` | 500 | Erreur serveur | Réessayer plus tard |
 
 `commandId` vaut `null` pour `JoinDungeon`.
@@ -263,6 +292,5 @@ sequenceDiagram
 
 ## 7. Pas encore en place
 
-- Orchestration des combats de salle ; l'ouverture des coffres passe déjà par
-  l'API HTTP Dungeon puis par `GenerateChestLoot` en gRPC vers Reward.
+- Destinataires du butin d'un coffre (champ absent du contrat Rewards).
 - gRPC `AbandonDungeonRun`.
