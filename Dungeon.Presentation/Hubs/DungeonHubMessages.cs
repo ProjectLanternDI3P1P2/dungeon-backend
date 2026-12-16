@@ -1,4 +1,5 @@
 using Dungeon.Application.Features.DungeonRunUseCase.GetDungeonRunById;
+using Dungeon.Application.Models;
 
 namespace Dungeon.Presentation.Hubs;
 
@@ -17,6 +18,13 @@ public sealed record SpawnMobRequest(Guid CommandId, Guid DungeonId, string Kind
 public sealed record RetryEncounterRequest(Guid CommandId, Guid DungeonId);
 
 /// <summary>
+/// Opens the chest on or next to the party. One opening per chest and run: the loot comes back
+/// in the answer to the opener, every member receives the new state.
+/// </summary>
+/// <param name="ElementId">The chest element (type item) of the current floor.</param>
+public sealed record OpenChestRequest(Guid CommandId, Guid DungeonId, Guid ElementId);
+
+/// <summary>
 /// The explicit answer of the Hub to every client call: accepted with the current snapshot
 /// or refused with the reason.
 /// </summary>
@@ -24,7 +32,8 @@ public sealed record DungeonCommandResult(
     Guid? CommandId,
     bool Accepted,
     DungeonCommandError? Error,
-    GetDungeonRunByIdResult? Snapshot
+    GetDungeonRunByIdResult? Snapshot,
+    ChestLoot? Loot = null
 )
 {
     public static DungeonCommandResult Accept(Guid? commandId, GetDungeonRunByIdResult snapshot) =>
@@ -58,8 +67,14 @@ public static class DungeonCommandErrorCodes
     /// <summary>Another command changed the run at the same time: resynchronize and retry (HTTP 409).</summary>
     public const string Conflict = "conflict";
 
-    /// <summary>The party is in a fight: no move until Combat reports the outcome (HTTP 409).</summary>
+    /// <summary>The party is in a fight: no move or chest until Combat reports the outcome (HTTP 409).</summary>
     public const string InCombat = "inCombat";
+
+    /// <summary>
+    /// A service the command needs (Rewards) did not answer. Nothing changed: retry with the same
+    /// commandId (HTTP 503).
+    /// </summary>
+    public const string Unavailable = "unavailable";
 
     /// <summary>Unexpected server error (HTTP 500).</summary>
     public const string Internal = "internal";

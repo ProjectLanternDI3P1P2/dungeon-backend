@@ -2,7 +2,10 @@ using Dungeon.Application.Abstractions;
 using Dungeon.Application.Features.DungeonRunUseCase.AuthorizeDungeonRunAccess;
 using Dungeon.Application.Features.DungeonRunUseCase.GetDungeonRunById;
 using Dungeon.Application.Features.DungeonRunUseCase.MoveHero;
+using Dungeon.Application.Features.DungeonRunUseCase.OpenChest;
 using Dungeon.Application.Features.DungeonRunUseCase.SpawnMob;
+using Dungeon.Application.Models;
+using Dungeon.Application.Ports;
 using Dungeon.Application.Services;
 using Dungeon.Domain.Exceptions;
 using FluentValidation;
@@ -121,7 +124,11 @@ public sealed class DungeonHub(
         return ExecuteAsync(
             request.CommandId,
             request.DungeonId,
-            new MoveHeroCommand(request.DungeonId, request.Direction, request.CommandId)
+            cancellationToken =>
+                mediator.Send(
+                    new MoveHeroCommand(request.DungeonId, request.Direction, request.CommandId),
+                    cancellationToken
+                )
         );
     }
 
@@ -138,6 +145,36 @@ public sealed class DungeonHub(
         );
 
         return ExecuteAsync(request.CommandId, request.DungeonId, null);
+    }
+
+    /// <summary>
+    /// Opens a chest of the current floor for the whole party: once per chest and run, even when
+    /// two members open it at the same time. The opener gets the loot in the answer, every member
+    /// the new state.
+    /// </summary>
+    public async Task<DungeonCommandResult> OpenChest(OpenChestRequest request)
+    {
+        logger.Information(
+            "Command {CommandId}: open chest {ElementId} of dungeon run {DungeonId}.",
+            request.CommandId,
+            request.ElementId,
+            request.DungeonId
+        );
+
+        ChestLoot? loot = null;
+        DungeonCommandResult result = await ExecuteAsync(
+            request.CommandId,
+            request.DungeonId,
+            async cancellationToken =>
+            {
+                loot = await mediator.Send(
+                    new OpenChestCommand(request.DungeonId, request.ElementId, request.CommandId),
+                    cancellationToken
+                );
+                return true;
+            }
+        );
+        return result.Accepted ? result with { Loot = loot } : result;
     }
 
     /// <summary>
@@ -168,21 +205,27 @@ public sealed class DungeonHub(
         return ExecuteAsync(
             request.CommandId,
             request.DungeonId,
-            new SpawnMobCommand(
-                request.DungeonId,
-                request.Kind,
-                request.X,
-                request.Y,
-                request.CommandId
-            )
+            cancellationToken =>
+                mediator.Send(
+                    new SpawnMobCommand(
+                        request.DungeonId,
+                        request.Kind,
+                        request.X,
+                        request.Y,
+                        request.CommandId
+                    ),
+                    cancellationToken
+                )
         );
     }
 
-    /// <param name="command">Null: only (re)start the pending encounter.</param>
+    /// <param name="command">
+    /// Sends the command, true when it changed the run. Null: only (re)start the pending encounter.
+    /// </param>
     private async Task<DungeonCommandResult> ExecuteAsync(
         Guid commandId,
         Guid dungeonId,
-        ICommand<bool>? command
+        Func<CancellationToken, Task<bool>>? command
     )
     {
         if (commandId == Guid.Empty)
@@ -227,8 +270,7 @@ public sealed class DungeonHub(
             commandId,
             async () =>
             {
-                bool shouldBroadcast =
-                    command is null || await mediator.Send(command, Context.ConnectionAborted);
+                bool shouldBroadcast = command is null || await command(Context.ConnectionAborted);
 
                 // Combat still runs after commit. A replay can recover an encounter whose
                 // original request was interrupted between commit and the call to Combat.
@@ -331,6 +373,19 @@ public sealed class DungeonHub(
                 commandId,
                 DungeonCommandErrorCodes.Refused,
                 exception.Message
+            );
+        }
+        catch (RewardsUnavailableException exception)
+        {
+            logger.Warning(
+                exception,
+                "Hub command {CommandId}: Rewards is unavailable.",
+                commandId
+            );
+            return DungeonCommandResult.Refuse(
+                commandId,
+                DungeonCommandErrorCodes.Unavailable,
+                "Rewards did not answer: the chest stays closed. Retry with the same commandId."
             );
         }
         catch (DbUpdateConcurrencyException exception)
