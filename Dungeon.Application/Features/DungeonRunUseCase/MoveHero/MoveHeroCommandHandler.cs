@@ -8,6 +8,7 @@ using Dungeon.Domain.ValueObjects;
 using FluentValidation;
 using FluentValidation.Results;
 using MediatR;
+using ILogger = Serilog.ILogger;
 
 namespace Dungeon.Application.Features.DungeonRunUseCase.MoveHero;
 
@@ -15,7 +16,8 @@ public sealed class MoveHeroCommandHandler(
     IDungeonRunRepository dungeonRunRepository,
     IDungeonProvider dungeonProvider,
     MobRules mobRules,
-    EncounterRules encounterRules
+    EncounterRules encounterRules,
+    ILogger logger
 ) : IRequestHandler<MoveHeroCommand, bool>
 {
     public async Task<bool> Handle(MoveHeroCommand request, CancellationToken cancellationToken)
@@ -51,7 +53,27 @@ public sealed class MoveHeroCommandHandler(
         // outside the floor raise InvalidMoveException (409) and leave the run untouched.
         // Then the mobs of the floor take their turn.
         // In Combat mode a contact opens an encounter instead (started in Combat after commit).
-        run.MoveHero(direction, dungeonProvider.Get(run), mobRules, encounterRules);
+        GeneratedDungeon dungeon = dungeonProvider.Get(run);
+        int floorBefore = run.CurrentFloor;
+        int? roomBefore = RoomOfTheParty(run, dungeon);
+        run.MoveHero(direction, dungeon, mobRules, encounterRules);
+
+        // One shared position: a step through a door takes the whole party into the room.
+        int? roomAfter = RoomOfTheParty(run, dungeon);
+        if (roomAfter is int room && (roomAfter != roomBefore || run.CurrentFloor != floorBefore))
+        {
+            logger.Information(
+                "Party of dungeon run {DungeonId} entered room {RoomId} of floor {Floor}.",
+                run.Id,
+                room,
+                run.CurrentFloor
+            );
+        }
+
         return true;
     }
+
+    /// <summary>The room the party stands in; null in a corridor or on an outer door.</summary>
+    private static int? RoomOfTheParty(DungeonRun run, GeneratedDungeon dungeon) =>
+        dungeon.Floors[run.CurrentFloor].GetRoomId(run.HeroPosition);
 }

@@ -15,7 +15,9 @@ using Microsoft.AspNetCore.SignalR;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
 using Moq;
+using Serilog;
 using Serilog.Core;
+using Serilog.Events;
 
 namespace Dungeon.Test.Presentation.Hubs;
 
@@ -23,12 +25,19 @@ public class DungeonHubTests
 {
     private const string ConnectionId = "connection-1";
     private static readonly Guid DungeonId = Guid.Parse("11111111-1111-1111-1111-111111111111");
+    private static readonly Guid SessionId = Guid.Parse("22222222-2222-2222-2222-222222222222");
 
     private readonly Mock<IMediator> _mediatorMock = new();
     private readonly Mock<IDungeonClient> _groupMock = new();
     private readonly Mock<IGroupManager> _groupsMock = new();
     private readonly Mock<IHostEnvironment> _environmentMock = new();
-    private readonly GetDungeonRunByIdResult _snapshot = new() { Id = DungeonId, Turn = 1 };
+    private readonly GetDungeonRunByIdResult _snapshot = new()
+    {
+        Id = DungeonId,
+        GameSessionId = SessionId,
+        Turn = 1,
+    };
+    private readonly List<LogEvent> _logs = [];
     private readonly FeatureCollection _features = new();
     private readonly DungeonHub _hub;
 
@@ -76,7 +85,10 @@ public class DungeonHubTests
             _encounterStarterMock.Object,
             _environmentMock.Object,
             Options.Create(new DungeonHubOptions()),
-            Logger.None
+            new LoggerConfiguration()
+                .Enrich.FromLogContext()
+                .WriteTo.Sink(new ListSink(_logs))
+                .CreateLogger()
         )
         {
             Clients = clientsMock.Object,
@@ -531,6 +543,62 @@ public class DungeonHubTests
         );
     }
 
+    [Fact]
+    public async Task MoveHero_RefusedAfterJoining_LogsTheCorrelationCausationAndGameSession()
+    {
+        // Arrange (DoD): the Gateway forwards the correlation id on the connection request.
+        ConnectAs(Guid.NewGuid().ToString(), correlationId: "correlation-42");
+        await JoinAsync();
+        Guid commandId = Guid.NewGuid();
+        _mediatorMock
+            .Setup(mediator =>
+                mediator.Send(It.IsAny<MoveHeroCommand>(), It.IsAny<CancellationToken>())
+            )
+            .ThrowsAsync(
+                new InvalidMoveException(new Position(1, 0), "a Wall tile is not walkable")
+            );
+
+        // Act
+        await _hub.MoveHero(Move(commandId));
+
+        // Assert
+        LogEvent refusal = _logs.Single(log => log.Level == LogEventLevel.Warning);
+        PropertyOf(refusal, "CorrelationId").Should().Be("correlation-42");
+        PropertyOf(refusal, "CausationId").Should().Be(commandId.ToString());
+        PropertyOf(refusal, "CommandId").Should().Be(commandId.ToString());
+        PropertyOf(refusal, "GameSessionId").Should().Be(SessionId.ToString());
+        PropertyOf(refusal, "DungeonId").Should().Be(DungeonId.ToString());
+    }
+
+    [Fact]
+    public async Task Commands_WithoutAForwardedCorrelationId_ShareOneGeneratedForTheConnection()
+    {
+        // Arrange
+        await JoinAsync();
+        _mediatorMock
+            .Setup(mediator =>
+                mediator.Send(It.IsAny<MoveHeroCommand>(), It.IsAny<CancellationToken>())
+            )
+            .ThrowsAsync(
+                new InvalidMoveException(new Position(1, 0), "a Wall tile is not walkable")
+            );
+
+        // Act
+        await _hub.MoveHero(Move(Guid.NewGuid()));
+        await _hub.MoveHero(Move(Guid.NewGuid()));
+
+        // Assert
+        string?[] correlations =
+        [
+            .. _logs
+                .Where(log => log.Level == LogEventLevel.Warning)
+                .Select(log => PropertyOf(log, "CorrelationId")),
+        ];
+        correlations.Should().HaveCount(2);
+        correlations.Should().OnlyContain(id => IsGuid(id));
+        correlations.Distinct().Should().ContainSingle();
+    }
+
     /// <summary>Joins the run, then forgets the calls it made: a test counts those of its command.</summary>
     private async Task JoinAsync()
     {
@@ -538,12 +606,29 @@ public class DungeonHubTests
         _mediatorMock.Invocations.Clear();
     }
 
-    private void ConnectAs(string userId)
+    private void ConnectAs(string userId, string? correlationId = null)
     {
         DefaultHttpContext httpContext = new();
         httpContext.Request.Headers[DungeonHub.UserIdHeader] = userId;
+        if (correlationId is not null)
+        {
+            httpContext.Request.Headers[DungeonHub.CorrelationIdHeader] = correlationId;
+        }
+
         _features.Set<IHttpContextFeature>(new HttpContextFeature(httpContext));
     }
+
+    private sealed class ListSink(List<LogEvent> events) : ILogEventSink
+    {
+        public void Emit(LogEvent logEvent) => events.Add(logEvent);
+    }
+
+    private static bool IsGuid(string? value) => Guid.TryParse(value, out _);
+
+    private static string? PropertyOf(LogEvent logEvent, string name) =>
+        logEvent.Properties.TryGetValue(name, out LogEventPropertyValue? value)
+            ? value.ToString().Trim('"')
+            : null;
 
     private sealed class HttpContextFeature(HttpContext httpContext) : IHttpContextFeature
     {

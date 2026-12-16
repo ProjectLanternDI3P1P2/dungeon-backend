@@ -38,13 +38,22 @@ public sealed class DungeonHub(
     /// <summary>Set by the API Gateway from the Keycloak token (ADR-GLOB-004).</summary>
     public const string UserIdHeader = "X-User-Id";
 
-    /// <summary>The runs this connection joined, in <see cref="HubCallerContext.Items"/>.</summary>
+    /// <summary>Forwarded by the API Gateway, or generated for the connection (ADR-GLOB-009).</summary>
+    public const string CorrelationIdHeader = "X-Correlation-Id";
+
+    /// <summary>The runs this connection joined and their game session, in <see cref="HubCallerContext.Items"/>.</summary>
     private const string JoinedRunsKey = "dungeon-hub:joined-runs";
+
+    private const string CorrelationIdKey = "dungeon-hub:correlation-id";
 
     public static string GroupName(Guid dungeonId) => $"dungeon:{dungeonId}";
 
     public override Task OnConnectedAsync()
     {
+        using IDisposable correlationScope = LogContext.PushProperty(
+            "CorrelationId",
+            CorrelationId
+        );
         logger.Information(
             "Connection {ConnectionId} of user {UserId} opened on the Dungeon Hub.",
             Context.ConnectionId,
@@ -56,6 +65,10 @@ public sealed class DungeonHub(
     public async Task<DungeonCommandResult> JoinDungeon(JoinDungeonRequest request)
     {
         Guid? playerId = GetPlayerId();
+        using IDisposable correlationScope = LogContext.PushProperty(
+            "CorrelationId",
+            CorrelationId
+        );
         using IDisposable dungeonScope = LogContext.PushProperty("DungeonId", request.DungeonId);
         using IDisposable playerScope = LogContext.PushProperty("PlayerId", playerId);
         logger.Information(
@@ -89,7 +102,8 @@ public sealed class DungeonHub(
                     GroupName(request.DungeonId),
                     Context.ConnectionAborted
                 );
-                JoinedRuns.Add(request.DungeonId);
+                // Remembered so that every command log of the run carries its game session.
+                JoinedRuns[request.DungeonId] = snapshot.GameSessionId;
                 return DungeonCommandResult.Accept(null, snapshot);
             }
         );
@@ -180,13 +194,19 @@ public sealed class DungeonHub(
             );
         }
 
+        using IDisposable correlationScope = LogContext.PushProperty(
+            "CorrelationId",
+            CorrelationId
+        );
+        // The command of the player is the cause of everything this call changes or sends.
+        using IDisposable causationScope = LogContext.PushProperty("CausationId", commandId);
         using IDisposable commandScope = LogContext.PushProperty("CommandId", commandId);
         using IDisposable dungeonScope = LogContext.PushProperty("DungeonId", dungeonId);
         using IDisposable playerScope = LogContext.PushProperty("PlayerId", GetPlayerId());
 
         // Joining authorized the connection for this run only: a command naming another run,
         // even one the player belongs to, is refused before it reaches the run.
-        if (!JoinedRuns.Contains(dungeonId))
+        if (!JoinedRuns.TryGetValue(dungeonId, out Guid gameSessionId))
         {
             logger.Warning(
                 "Hub command {CommandId} refused: connection {ConnectionId} has not joined dungeon run {DungeonId}.",
@@ -200,6 +220,8 @@ public sealed class DungeonHub(
                 $"Join dungeon run '{dungeonId}' before sending it commands."
             );
         }
+
+        using IDisposable sessionScope = LogContext.PushProperty("GameSessionId", gameSessionId);
 
         return await RefuseOnErrorAsync(
             commandId,
@@ -340,19 +362,44 @@ public sealed class DungeonHub(
     /// <summary>The player of the connection; null without a valid <c>X-User-Id</c>.</summary>
     private Guid? GetPlayerId() => Guid.TryParse(GetUserId(), out Guid id) ? id : null;
 
-    private HashSet<Guid> JoinedRuns
+    /// <summary>
+    /// The correlation id of the connection: the <c>X-Correlation-Id</c> the Gateway forwarded
+    /// on the connection request, or one generated once for the connection.
+    /// </summary>
+    private string CorrelationId
+    {
+        get
+        {
+            if (
+                Context.Items.TryGetValue(CorrelationIdKey, out object? value) && value is string id
+            )
+            {
+                return id;
+            }
+
+            string? header = Context.GetHttpContext()?.Request.Headers[CorrelationIdHeader];
+            string correlationId = string.IsNullOrWhiteSpace(header)
+                ? Guid.NewGuid().ToString()
+                : header;
+            Context.Items[CorrelationIdKey] = correlationId;
+            return correlationId;
+        }
+    }
+
+    /// <summary>The game session of each run the connection joined, by run.</summary>
+    private Dictionary<Guid, Guid> JoinedRuns
     {
         get
         {
             if (
                 Context.Items.TryGetValue(JoinedRunsKey, out object? value)
-                && value is HashSet<Guid> runs
+                && value is Dictionary<Guid, Guid> runs
             )
             {
                 return runs;
             }
 
-            HashSet<Guid> joined = [];
+            Dictionary<Guid, Guid> joined = [];
             Context.Items[JoinedRunsKey] = joined;
             return joined;
         }
