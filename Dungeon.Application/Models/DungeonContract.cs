@@ -101,6 +101,10 @@ public sealed record HeroStateResult(Guid HeroId, int? CurrentHp, int? CurrentMa
         new(participant.HeroId, participant.CurrentHp, participant.CurrentMana);
 }
 
+/// <summary>A member of the party and whether they are with the others right now.</summary>
+/// <param name="Presence">connected, disconnected, absent or notJoined (see <c>PartyPresence</c>).</param>
+public sealed record PartyMemberResult(Guid PlayerId, Guid HeroId, string Presence);
+
 /// <summary>
 /// Names used on the wire for the dungeon enums, written out by hand (ADR-0033) so that
 /// renaming a C# member never breaks the Gateway, the frontend or another service.
