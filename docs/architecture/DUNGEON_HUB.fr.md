@@ -133,7 +133,7 @@ effet.
 ```
 
 Codes de refus : `validation`, `notFound`, `refused`, `conflict`, `internal`, et
-`inCombat` (un combat est en cours : aucun déplacement avant son issue).
+`inCombat` (un combat est en cours : ni déplacement ni coffre avant son issue).
 
 Refus :
 
@@ -220,6 +220,17 @@ Champs additifs du snapshot :
 celui réglé sur ce tour (`resolved`, montré une fois). `mobs[].inCombat` marque
 les mobs engagés. `combatEnabled` : un contact ouvre un vrai combat (mode
 `Combat` et run avec participants). Voir `DEPLACEMENT_MOBS.fr.md` §6.
+
+Un contact (pas vers un mob, mob qui rejoint le héros, pas vers le boss) ouvre
+**un seul combat pour tout le groupe** : `CreateCombat` reçoit tous les héros du
+roster, et l'`id` de la rencontre est sa clé d'idempotence. Un `RetryEncounter`,
+un nouveau `JoinDungeon` ou un rejeu ne crée donc jamais de second combat. Tant que
+la rencontre est ouverte (`pending`, `active` ou `failed`), `MoveHero` et
+l'ouverture de coffre sont refusés avec `inCombat`. Un échec de Combat laisse la
+rencontre en `failed`, jamais réglée par défaut. Quand Combat rapporte l'issue
+(`ReportCombatResult`), le groupe reçoit le snapshot et reprend l'exploration, ou
+le run se termine sur une défaite. Dungeon ne gère ni l'ordre des tours ni les
+dégâts : c'est le rôle de Combat.
 
 ## 6. Pour les autres services
 
