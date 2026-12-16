@@ -204,6 +204,22 @@ the outbox worker sends the stored `Leaderboard.Contracts` Protobuf envelope to
 pending until RabbitMQ confirms routing. Retries reuse the message ID and body so
 Leaderboard can deduplicate redeliveries. The first floor is reported as 1.
 
+### Starting a run: reserve then confirm
+
+Starting a run is a saga between Player and Dungeon ([ADR-0038](docs/adr/0038-start-a-run-with-a-reserve-then-confirm-saga.md)).
+A run with a party is stored as reserved until `ReservedUntil`, with its heroes
+locked, and `dungeon-run-started` is held back. The first `JoinDungeon` of a party
+member confirms the run and writes the event to the outbox, in the same transaction.
+`DungeonRunReservationSweeper` abandons the runs nobody joined in time, which frees
+their heroes. No compensating event is needed: the other services never heard of them.
+
+| Setting | Default | Meaning |
+| --- | --- | --- |
+| `DungeonRunReservation:Enabled` | `true` | `false` starts runs confirmed, as before the saga |
+| `DungeonRunReservation:ConfirmationTimeoutSeconds` | `300` | Time the party has to join |
+| `DungeonRunReservation:SweepIntervalSeconds` | `30` | How often expired reservations are looked for |
+| `DungeonRunReservation:BatchSize` | `100` | Runs abandoned per transaction |
+
 ### Combat XP and the fourth boss
 
 Player supplies the party maximum in `CreateDungeonRun.dungeon_level`.

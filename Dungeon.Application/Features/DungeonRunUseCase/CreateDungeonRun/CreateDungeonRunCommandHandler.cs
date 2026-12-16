@@ -1,3 +1,4 @@
+using Dungeon.Application.Models;
 using Dungeon.Application.Ports;
 using Dungeon.Domain.Entities;
 using Dungeon.Domain.Exceptions;
@@ -16,6 +17,7 @@ public sealed class CreateDungeonRunCommandHandler(
     IDungeonProvider dungeonProvider,
     ISeedGenerator seedGenerator,
     DungeonSettings dungeonSettings,
+    RunReservationPolicy reservationPolicy,
     IClock clock
 ) : IRequestHandler<CreateDungeonRunCommand>
 {
@@ -46,6 +48,12 @@ public sealed class CreateDungeonRunCommandHandler(
                 throw new DungeonRunAlreadyExistsException(request.RunId);
             }
 
+            // Player must not commit a session on a run whose party is already released.
+            if (existing.HasReservationExpired)
+            {
+                throw new DungeonRunReservationExpiredException(existing.Id);
+            }
+
             // Player calls this synchronously and may retry: the same request is a no-op.
             return;
         }
@@ -53,12 +61,13 @@ public sealed class CreateDungeonRunCommandHandler(
         // A game session explores one dungeon (ADR-GLOB-011). Player may start it again
         // under another idempotency key, after losing the answer to the first call: the
         // run already started is kept, and the caller reads it back by game session.
+        // A run whose reservation expired is not kept: the session gets a new run.
         if (
             await dungeonRunRepository.FindByGameSessionIdAsync(
                 request.GameSessionId,
                 cancellationToken
-            )
-            is not null
+            ) is
+            { HasReservationExpired: false }
         )
         {
             return;
@@ -101,19 +110,22 @@ public sealed class CreateDungeonRunCommandHandler(
             ]);
         }
 
+        DateTimeOffset startedAt = clock.UtcNow;
         DungeonRun run = DungeonRun.Start(
             request.RunId,
             request.GameSessionId,
             dungeon,
-            clock.UtcNow,
+            startedAt,
             participants,
             request.SandboxHeroIds,
-            request.DungeonLevel
+            request.DungeonLevel,
+            reservationPolicy.DeadlineFor(startedAt)
         );
         await dungeonRunRepository.AddAsync(run, cancellationToken);
 
-        // A locked party names the player of every hero; sandbox runs are not attributed.
-        if (run.HasRoster)
+        // A locked party names the player of every hero; sandbox runs are not attributed. A
+        // reserved run is announced when its party confirms it by joining, not before.
+        if (run.HasRoster && !run.IsAwaitingConfirmation)
         {
             Dictionary<Guid, Guid> owners = participants.ToDictionary(
                 member => member.HeroId,

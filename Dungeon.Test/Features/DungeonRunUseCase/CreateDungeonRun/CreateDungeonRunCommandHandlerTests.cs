@@ -1,5 +1,7 @@
 using Dungeon.Application.Features.DungeonRunUseCase.CreateDungeonRun;
+using Dungeon.Application.Models;
 using Dungeon.Domain.Entities;
+using Dungeon.Domain.Enums;
 using Dungeon.Domain.Exceptions;
 using Dungeon.Domain.Repositories;
 using Dungeon.Domain.Services;
@@ -13,6 +15,7 @@ namespace Dungeon.Test.Features.DungeonRunUseCase.CreateDungeonRun;
 public class CreateDungeonRunCommandHandlerTests
 {
     private static readonly DateTimeOffset Now = new(2026, 9, 28, 12, 0, 0, TimeSpan.Zero);
+    private static readonly RunReservationPolicy Reservation = new(true, TimeSpan.FromMinutes(5));
 
     private readonly Mock<IDungeonRunRepository> _dungeonRunRepositoryMock = new();
     private readonly Mock<ISeedGenerator> _seedGeneratorMock = new();
@@ -39,13 +42,123 @@ public class CreateDungeonRunCommandHandlerTests
             )
             .ReturnsAsync([]);
 
-        _handler = new CreateDungeonRunCommandHandler(
+        _seedGeneratorMock
+            .Setup(generator => generator.NewSeed())
+            .Returns(DungeonTestData.ReferenceSeed);
+        _handler = Handler(RunReservationPolicy.Disabled);
+    }
+
+    private CreateDungeonRunCommandHandler Handler(RunReservationPolicy policy) =>
+        new(
             _dungeonRunRepositoryMock.Object,
             new GeneratingDungeonProvider(),
             _seedGeneratorMock.Object,
             DungeonSettings.Default,
+            policy,
             _clockMock.Object
         );
+
+    [Fact]
+    public async Task Handle_PartyWithReservation_ReservesTheRunAndAnnouncesItNotYet()
+    {
+        // Arrange: the saga is on; Player has not committed its session yet.
+        CreateDungeonRunCommand command = PartyCommand([Guid.NewGuid(), Guid.NewGuid()]);
+
+        // Act
+        await Handler(Reservation).Handle(command, TestContext.Current.CancellationToken);
+
+        // Assert: heroes locked until the deadline, nothing told to the other services.
+        _storedRun!.ReservedUntil.Should().Be(Now.AddMinutes(5));
+        _storedRun.IsAwaitingConfirmation.Should().BeTrue();
+        _dungeonRunRepositoryMock.Verify(
+            repository => repository.AddOutboxMessage(It.IsAny<OutboxMessage>()),
+            Times.Never
+        );
+    }
+
+    [Fact]
+    public async Task Handle_PartyWithoutReservation_AnnouncesTheRunAtOnce()
+    {
+        // Act: the rollback switch restores the behaviour before the saga.
+        await _handler.Handle(
+            PartyCommand([Guid.NewGuid()]),
+            TestContext.Current.CancellationToken
+        );
+
+        // Assert
+        _storedRun!.ReservedUntil.Should().BeNull();
+        _dungeonRunRepositoryMock.Verify(
+            repository =>
+                repository.AddOutboxMessage(
+                    It.Is<OutboxMessage>(message =>
+                        message.RoutingKey == "dungeon.dungeon-run-started.v1"
+                    )
+                ),
+            Times.Once
+        );
+    }
+
+    [Fact]
+    public async Task Handle_SandboxRunWithReservation_IsNeverReserved()
+    {
+        // Act: no party joins a sandbox run, so nothing would ever confirm it.
+        await Handler(Reservation)
+            .Handle(
+                new CreateDungeonRunCommand(Guid.NewGuid(), Guid.NewGuid(), null),
+                TestContext.Current.CancellationToken
+            );
+
+        // Assert
+        _storedRun!.ReservedUntil.Should().BeNull();
+        _storedRun.IsAwaitingConfirmation.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Handle_RetryOfAnExpiredReservation_IsRefusedSoPlayerCommitsNothing()
+    {
+        // Arrange: Player retries with the same key after the party was released.
+        DungeonRun expired = ExpiredReservation();
+        _dungeonRunRepositoryMock
+            .Setup(repository => repository.GetByIdAsync(expired.Id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(expired);
+
+        // Act
+        Func<Task> act = () =>
+            Handler(Reservation)
+                .Handle(
+                    PartyCommand([Guid.NewGuid()], expired.Id, expired.GameSessionId),
+                    TestContext.Current.CancellationToken
+                );
+
+        // Assert
+        await act.Should().ThrowAsync<DungeonRunReservationExpiredException>();
+        _storedRun.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Handle_SessionWhoseReservationExpired_GetsANewRun()
+    {
+        // Arrange: the lobby is started again, under a new key, once the first run expired.
+        DungeonRun expired = ExpiredReservation();
+        _dungeonRunRepositoryMock
+            .Setup(repository =>
+                repository.FindByGameSessionIdAsync(
+                    expired.GameSessionId,
+                    It.IsAny<CancellationToken>()
+                )
+            )
+            .ReturnsAsync(expired);
+        CreateDungeonRunCommand command = PartyCommand(
+            [Guid.NewGuid()],
+            gameSessionId: expired.GameSessionId
+        );
+
+        // Act
+        await Handler(Reservation).Handle(command, TestContext.Current.CancellationToken);
+
+        // Assert
+        _storedRun!.Id.Should().Be(command.RunId);
+        _storedRun.IsAwaitingConfirmation.Should().BeTrue();
     }
 
     [Fact]
@@ -389,6 +502,23 @@ public class CreateDungeonRunCommandHandlerTests
             creator,
             creator
         );
+    }
+
+    /// <summary>A reserved run the sweep abandoned, as PostgreSQL leaves it.</summary>
+    private static DungeonRun ExpiredReservation()
+    {
+        DungeonRun run = DungeonRun.Start(
+            Guid.NewGuid(),
+            Guid.NewGuid(),
+            DungeonTestData.Generate(DungeonTestData.ReferenceSeed),
+            Now.AddMinutes(-10),
+            [new PartyMember(Guid.NewGuid(), Guid.NewGuid())],
+            reservedUntil: Now.AddMinutes(-5)
+        );
+        typeof(DungeonRun)
+            .GetProperty(nameof(DungeonRun.Status))!
+            .SetValue(run, DungeonRunStatus.Abandoned);
+        return run;
     }
 
     private static DungeonRun StartRun(Seed seed, DungeonSettings settings)

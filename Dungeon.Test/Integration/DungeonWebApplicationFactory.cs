@@ -25,6 +25,10 @@ public sealed class DungeonWebApplicationFactory(string connectionString)
                     ["RabbitMq:Enabled"] = "false",
                     // The sandbox runs of the tests have no party; runs with one stay locked.
                     ["DungeonHub:AllowRunsWithoutRoster"] = "true",
+                    // Runs start confirmed, as before the saga, so that the tests of a started
+                    // run need no join first. DungeonRunReservationIntegrationTests reserves
+                    // its runs itself and checks the saga against PostgreSQL.
+                    ["DungeonRunReservation:Enabled"] = "false",
                 }
             )
         );

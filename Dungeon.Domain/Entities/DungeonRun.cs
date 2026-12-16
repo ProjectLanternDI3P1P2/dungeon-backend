@@ -88,6 +88,26 @@ public sealed class DungeonRun
     public DateTimeOffset StartedAt { get; private set; }
 
     /// <summary>
+    /// Until when the run waits for its party, in the saga that starts a run (ADR-GLOB-005):
+    /// Dungeon reserves the run and its heroes, Player commits its game session, and the first
+    /// member of the party who joins confirms it. Past this moment an unconfirmed run is
+    /// abandoned and its heroes are free again. Null for a run that needs no confirmation:
+    /// sandbox runs, and runs started before the saga.
+    /// </summary>
+    public DateTimeOffset? ReservedUntil { get; private set; }
+
+    /// <summary>When the first member of the party joined the reserved run.</summary>
+    public DateTimeOffset? ConfirmedAt { get; private set; }
+
+    /// <summary>Reserved, still active, and nobody of the party has joined it yet.</summary>
+    public bool IsAwaitingConfirmation =>
+        ReservedUntil is not null && ConfirmedAt is null && Status == DungeonRunStatus.Active;
+
+    /// <summary>Abandoned because nobody of the party joined it before the deadline.</summary>
+    public bool HasReservationExpired =>
+        ReservedUntil is not null && ConfirmedAt is null && Status == DungeonRunStatus.Abandoned;
+
+    /// <summary>
     /// The mobs of the current floor, dead ones included, in element order: the order they act
     /// in. Sorted here because the database returns its rows in no particular order.
     /// </summary>
@@ -133,6 +153,9 @@ public sealed class DungeonRun
     /// tied to them and they are not locked in the run. Ignored when there is a party.
     /// </param>
     /// <param name="dungeonLevel">The party maximum when Player started the run.</param>
+    /// <param name="reservedUntil">
+    /// Deadline for the party to confirm the run by joining it; ignored without a roster.
+    /// </param>
     public static DungeonRun Start(
         Guid runId,
         Guid gameSessionId,
@@ -140,7 +163,8 @@ public sealed class DungeonRun
         DateTimeOffset startedAt,
         IEnumerable<PartyMember>? party = null,
         IEnumerable<Guid>? sandboxHeroIds = null,
-        int dungeonLevel = 1
+        int dungeonLevel = 1,
+        DateTimeOffset? reservedUntil = null
     )
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(dungeonLevel);
@@ -167,6 +191,12 @@ public sealed class DungeonRun
         run.ArriveOn(dungeon.Floors[0]);
         if (run.HasRoster)
         {
+            if (reservedUntil is { } deadline)
+            {
+                ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(deadline, startedAt);
+                run.ReservedUntil = deadline;
+            }
+
             foreach (PartyMember member in members.DistinctBy(member => member.HeroId))
             {
                 run._participants.Add(RunParticipant.Join(member.HeroId, member.PlayerId));
@@ -181,6 +211,28 @@ public sealed class DungeonRun
         }
 
         return run;
+    }
+
+    /// <summary>
+    /// Confirms the reservation: the party has joined, so Player committed its game session.
+    /// Idempotent: false when there is nothing to confirm (already confirmed, or never
+    /// reserved), true only for the confirmation that the caller must announce.
+    /// </summary>
+    /// <exception cref="DungeonRunReservationExpiredException">The deadline passed first.</exception>
+    public bool ConfirmReservation(DateTimeOffset now)
+    {
+        if (HasReservationExpired)
+        {
+            throw new DungeonRunReservationExpiredException(Id);
+        }
+
+        if (!IsAwaitingConfirmation)
+        {
+            return false;
+        }
+
+        ConfirmedAt = now;
+        return true;
     }
 
     /// <summary>

@@ -38,7 +38,36 @@ public static class InfrastructureServiceRegistration
             .AddRepositories()
             .AddDungeonGeneration(configuration, isDevelopment)
             .AddGrpcConfiguration(configuration)
-            .AddMessaging(configuration);
+            .AddMessaging(configuration)
+            .AddRunReservation(configuration);
+    }
+
+    private static IServiceCollection AddRunReservation(
+        this IServiceCollection services,
+        IConfiguration configuration
+    )
+    {
+        DungeonRunReservationOptions options =
+            configuration
+                .GetSection(DungeonRunReservationOptions.SectionName)
+                .Get<DungeonRunReservationOptions>()
+            ?? new DungeonRunReservationOptions();
+        options.Validate();
+
+        services.AddSingleton(Options.Create(options));
+        if (!options.Enabled)
+        {
+            return services.AddSingleton(RunReservationPolicy.Disabled);
+        }
+
+        return services
+            .AddSingleton(
+                new RunReservationPolicy(
+                    true,
+                    TimeSpan.FromSeconds(options.ConfirmationTimeoutSeconds)
+                )
+            )
+            .AddHostedService<DungeonRunReservationSweeper>();
     }
 
     private static IServiceCollection AddDungeonGeneration(

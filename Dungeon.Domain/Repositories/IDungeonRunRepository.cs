@@ -32,6 +32,17 @@ public interface IDungeonRunRepository
     Task LockGameSessionAsync(Guid gameSessionId, CancellationToken cancellationToken);
 
     /// <summary>
+    /// Abandons, at most <paramref name="batchSize"/> at a time, the active runs whose
+    /// reservation passed <paramref name="now"/> unconfirmed, and returns their ids. A run
+    /// confirmed in the meantime is never abandoned.
+    /// </summary>
+    Task<IReadOnlyList<Guid>> ExpireReservationsAsync(
+        DateTimeOffset now,
+        int batchSize,
+        CancellationToken cancellationToken
+    );
+
+    /// <summary>
     /// Registers a command in the current transaction. Returns false for a replay of an
     /// accepted command and refuses reuse of its id with a different request.
     /// </summary>

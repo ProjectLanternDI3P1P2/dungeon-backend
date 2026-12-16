@@ -1,4 +1,5 @@
 using Dungeon.Application.Features.DungeonRunUseCase.AuthorizeDungeonRunAccess;
+using Dungeon.Application.Features.DungeonRunUseCase.ConfirmDungeonRunReservation;
 using Dungeon.Application.Features.DungeonRunUseCase.GetDungeonRunById;
 using Dungeon.Application.Features.DungeonRunUseCase.MoveHero;
 using Dungeon.Application.Features.DungeonRunUseCase.SpawnMob;
@@ -466,6 +467,48 @@ public class DungeonHubTests
                 It.IsAny<CancellationToken>()
             )
         );
+    }
+
+    [Fact]
+    public async Task JoinDungeon_MemberOfTheParty_ConfirmsTheReservedRun()
+    {
+        // Act: the client knows the run only from Player's answer, sent after its commit.
+        await _hub.JoinDungeon(new JoinDungeonRequest(DungeonId));
+
+        // Assert
+        _mediatorMock.Verify(
+            mediator =>
+                mediator.Send(
+                    It.Is<ConfirmDungeonRunReservationCommand>(command =>
+                        command.RunId == DungeonId
+                    ),
+                    It.IsAny<CancellationToken>()
+                ),
+            Times.Once
+        );
+    }
+
+    [Fact]
+    public async Task JoinDungeon_ReservationExpired_IsRefusedWithoutStateOrGroup()
+    {
+        // Arrange: nobody joined in time, the run was abandoned and its heroes freed.
+        _mediatorMock
+            .Setup(mediator =>
+                mediator.Send(
+                    It.IsAny<ConfirmDungeonRunReservationCommand>(),
+                    It.IsAny<CancellationToken>()
+                )
+            )
+            .ThrowsAsync(new DungeonRunReservationExpiredException(DungeonId));
+
+        // Act
+        DungeonCommandResult result = await _hub.JoinDungeon(new JoinDungeonRequest(DungeonId));
+
+        // Assert
+        result.Accepted.Should().BeFalse();
+        result.Error!.Code.Should().Be(DungeonCommandErrorCodes.Refused);
+        result.Snapshot.Should().BeNull();
+        _groupsMock.VerifyNoOtherCalls();
     }
 
     [Fact]
