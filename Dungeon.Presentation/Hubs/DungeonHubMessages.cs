@@ -28,12 +28,17 @@ public sealed record OpenChestRequest(Guid CommandId, Guid DungeonId, Guid Eleme
 /// The explicit answer of the Hub to every client call: accepted with the current snapshot
 /// or refused with the reason.
 /// </summary>
+/// <param name="Loot">The chest contents, in the answer to an accepted <c>OpenChest</c> only.</param>
+/// <param name="Notice">
+/// Something the player should know, e.g. after coming back later than the reconnection delay.
+/// </param>
 public sealed record DungeonCommandResult(
     Guid? CommandId,
     bool Accepted,
     DungeonCommandError? Error,
     GetDungeonRunByIdResult? Snapshot,
-    ChestLoot? Loot = null
+    ChestLoot? Loot = null,
+    string? Notice = null
 )
 {
     public static DungeonCommandResult Accept(Guid? commandId, GetDungeonRunByIdResult snapshot) =>

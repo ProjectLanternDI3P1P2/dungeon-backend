@@ -33,7 +33,8 @@ public sealed class DungeonHub(
     IEncounterCombatStarter encounterStarter,
     IHostEnvironment environment,
     IOptions<DungeonHubOptions> options,
-    ILogger logger
+    ILogger logger,
+    IRunPresenceTracker presence
 ) : Hub<IDungeonClient>
 {
     public const string Route = "/hubs/dungeons";
@@ -65,6 +66,23 @@ public sealed class DungeonHub(
         return base.OnConnectedAsync();
     }
 
+    /// <summary>
+    /// The member leaves every run this connection joined: the party sees them disconnected,
+    /// then absent after the grace delay. The run goes on, nothing waits for them.
+    /// </summary>
+    public override async Task OnDisconnectedAsync(Exception? exception)
+    {
+        if (GetPlayerId() is Guid playerId)
+        {
+            foreach (Guid dungeonId in JoinedRuns.Keys)
+            {
+                await presence.DisconnectAsync(dungeonId, playerId, Context.ConnectionId);
+            }
+        }
+
+        await base.OnDisconnectedAsync(exception);
+    }
+
     public async Task<DungeonCommandResult> JoinDungeon(JoinDungeonRequest request)
     {
         Guid? playerId = GetPlayerId();
@@ -94,6 +112,15 @@ public sealed class DungeonHub(
                     ),
                     Context.ConnectionAborted
                 );
+                // Before the snapshot, so that it already shows this member connected.
+                string before = playerId is Guid member
+                    ? await presence.ConnectAsync(
+                        request.DungeonId,
+                        member,
+                        Context.ConnectionId,
+                        Context.ConnectionAborted
+                    )
+                    : PartyPresence.Connected;
                 // A fight left pending or failed (Combat was down) is asked again on reconnect.
                 (GetDungeonRunByIdResult snapshot, _) = await ReadSnapshotStartingPendingFightAsync(
                     request.DungeonId
@@ -107,7 +134,21 @@ public sealed class DungeonHub(
                 );
                 // Remembered so that every command log of the run carries its game session.
                 JoinedRuns[request.DungeonId] = snapshot.GameSessionId;
-                return DungeonCommandResult.Accept(null, snapshot);
+                if (before != PartyPresence.Connected)
+                {
+                    // The others see the member arrive or come back.
+                    await Clients
+                        .OthersInGroup(GroupName(request.DungeonId))
+                        .DungeonStateChanged(snapshot);
+                }
+
+                return DungeonCommandResult.Accept(null, snapshot) with
+                {
+                    Notice =
+                        before == PartyPresence.Absent
+                            ? "You were away longer than the reconnection delay: the party went on without you. Here is where it stands now."
+                            : null,
+                };
             }
         );
     }
