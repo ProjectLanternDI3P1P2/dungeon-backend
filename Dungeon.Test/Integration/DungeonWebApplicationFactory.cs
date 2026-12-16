@@ -1,6 +1,7 @@
 using Dungeon.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -9,8 +10,11 @@ using Microsoft.Extensions.Options;
 
 namespace Dungeon.Test.Integration;
 
-public sealed class DungeonWebApplicationFactory(string connectionString)
-    : WebApplicationFactory<Program>
+/// <param name="configureTestServices">Replaces services after the application registered them (fakes).</param>
+public sealed class DungeonWebApplicationFactory(
+    string connectionString,
+    Action<IServiceCollection>? configureTestServices = null
+) : WebApplicationFactory<Program>
 {
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
@@ -36,5 +40,9 @@ public sealed class DungeonWebApplicationFactory(string connectionString)
             );
             services.AddDbContext<DungeonDbContext>(options => options.UseNpgsql(connectionString));
         });
+        if (configureTestServices is not null)
+        {
+            builder.ConfigureTestServices(configureTestServices);
+        }
     }
 }
