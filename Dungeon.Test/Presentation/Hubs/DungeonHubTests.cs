@@ -3,6 +3,7 @@ using Dungeon.Application.Features.DungeonRunUseCase.GetDungeonRunById;
 using Dungeon.Application.Features.DungeonRunUseCase.MoveHero;
 using Dungeon.Application.Features.DungeonRunUseCase.SpawnMob;
 using Dungeon.Application.Models;
+using Dungeon.Application.Services;
 using Dungeon.Domain.Exceptions;
 using Dungeon.Domain.ValueObjects;
 using Dungeon.Presentation.Hubs;
@@ -23,6 +24,7 @@ namespace Dungeon.Test.Presentation.Hubs;
 
 public class DungeonHubTests
 {
+    private readonly Mock<IRunPresenceTracker> _presenceMock = new();
     private const string ConnectionId = "connection-1";
     private static readonly Guid DungeonId = Guid.Parse("11111111-1111-1111-1111-111111111111");
     private static readonly Guid SessionId = Guid.Parse("22222222-2222-2222-2222-222222222222");
@@ -80,6 +82,17 @@ public class DungeonHubTests
                 starter.StartPendingAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>())
             )
             .ReturnsAsync(true);
+        // Already connected: presence changes are covered by the hub integration tests.
+        _presenceMock
+            .Setup(presence =>
+                presence.ConnectAsync(
+                    It.IsAny<Guid>(),
+                    It.IsAny<Guid>(),
+                    It.IsAny<string>(),
+                    It.IsAny<CancellationToken>()
+                )
+            )
+            .ReturnsAsync(PartyPresence.Connected);
         _hub = new DungeonHub(
             _mediatorMock.Object,
             _encounterStarterMock.Object,
@@ -88,7 +101,8 @@ public class DungeonHubTests
             new LoggerConfiguration()
                 .Enrich.FromLogContext()
                 .WriteTo.Sink(new ListSink(_logs))
-                .CreateLogger()
+                .CreateLogger(),
+            _presenceMock.Object
         )
         {
             Clients = clientsMock.Object,
