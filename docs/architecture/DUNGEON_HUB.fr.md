@@ -46,6 +46,29 @@ valider le jeton depuis cette query, puis injecter `X-User-Id` comme pour le RES
 En développement, le CORS autorise les origines de `Cors:AllowedOrigins`
 (`http://localhost:3000`) avec credentials.
 
+### Déconnexion et reconnexion
+
+Le run ne s'arrête jamais pour un membre : le groupe continue sans l'attendre, et le
+membre peut revenir à tout moment.
+
+- **Présence** : chaque snapshot porte `party` (`[{ playerId, heroId, presence }]`), avec pour chaque membre du roster
+  `connected` (une connexion ouverte sur le run), `disconnected` (plus de
+  connexion depuis moins de `DungeonHub:ReconnectionGraceSeconds`, 60 s par
+  défaut), `absent` (au-delà) ou `notJoined` (jamais venu).
+- **Diffusions** : le groupe reçoit un `DungeonStateChanged` quand un membre
+  arrive ou revient (`JoinDungeon`), quand il perd sa dernière connexion, puis
+  quand le délai expire (`absent`).
+- **Retour** : `JoinDungeon` renvoie le snapshot complet (même état que le
+  groupe). Au-delà du délai, la réponse porte aussi un `notice` qui explique que
+  le groupe a continué sans lui.
+- Un joueur hors du roster ne prend jamais la place d'un absent (`forbidden`).
+- La présence est stockée en base (`DungeonRunConnections`,
+  `DungeonRunPresence`) : elle est la même sur toutes les instances. Seul l'envoi
+  au moment exact de l'expiration est en mémoire ; si l'instance s'arrête, la
+  lecture suivante montre quand même `absent`.
+- Limite connue : une instance qui s'arrête brutalement laisse ses connexions en
+  base, et le membre reste vu `connected` jusqu'à son prochain `JoinDungeon`.
+
 ## 2. Méthodes (client → serveur)
 
 Toutes répondent un `DungeonCommandResult` (§4). Une méthode ne lève jamais
@@ -150,9 +173,13 @@ effet.
   "accepted": true,
   "error": null,
   "snapshot": { "...": "voir §5" },
-  "loot": null
+  "loot": null,
+  "notice": null
 }
 ```
+
+`notice` : un message à montrer au joueur, par exemple au retour d'une absence
+plus longue que le délai de reconnexion ; `null` sinon.
 
 `loot` : le butin renvoyé par Rewards, seulement dans la réponse acceptée d'un
 `OpenChest` (`{ rewardId, chestId, floor, difficulty, alreadyGenerated, items:
