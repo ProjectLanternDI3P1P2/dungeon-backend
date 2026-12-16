@@ -25,6 +25,7 @@ ce qui n'est le cas qu'en `Development`.
 | Transport | WebSocket (fallback SSE / long polling géré par le client SignalR) |
 | Protocole | JSON, propriétés en camelCase, `Guid` en texte |
 | Identité | `X-User-Id` injecté par Traefik (ADR-GLOB-004) : le joueur doit être dans le roster du run pour le rejoindre |
+| Traçabilité | `X-Correlation-Id` transmis par la Gateway sur la requête de connexion (sinon généré une fois par connexion) : chaque log de la connexion porte ce `CorrelationId`, et chaque commande y ajoute `CausationId` (= `commandId`), `CommandId`, `DungeonId`, `GameSessionId` et `PlayerId` |
 
 ```ts
 import * as signalR from "@microsoft/signalr";
@@ -55,7 +56,6 @@ d'erreur métier : un refus est une réponse `accepted: false`.
 | `JoinDungeon` | `{ dungeonId }` | Vérifie que le joueur (`X-User-Id`) est dans le roster, puis rejoint le groupe `dungeon:{dungeonId}` et renvoie le snapshot courant. Refusé (`forbidden`, sans snapshot) sinon. Rappeler pour se resynchroniser (après reconnexion, conflit, etc.). Obligatoire avant toute commande : une connexion n'envoie des commandes qu'aux runs qu'elle a rejoints. |
 | `MoveHero` | `{ commandId, dungeonId, direction }` | Une tuile, un tour, puis le tour des mobs. `direction` : `north`, `east`, `south`, `west`. Entrer dans la grille ouverte de la salle du boss fait descendre à l'étage suivant. |
 | `RetryEncounter` | `{ commandId, dungeonId }` | Redemande à Combat le combat d'une rencontre `pending` ou `failed`, avec la **même** clé d'idempotence (jamais un second combat). `JoinDungeon` relance aussi une rencontre en attente. |
-| `SpawnMob` | `{ commandId, dungeonId, kind, x, y }` | **Debug.** Pose un mob (`zombie`, `mage`, `goblin`, `bat`) sur une case libre de la salle. Refusé (`refused`) hors de l'environnement `Development`, puis hors du bac à sable : en `Development` seulement, la seed réservée `0000000SANDBX` génère deux salles nues reliées par un couloir, sans élément ; ailleurs, c'est une seed ordinaire. Les mobs ne jouent pas au spawn mais au prochain déplacement du héros. |
 | `SpawnMob` | `{ commandId, dungeonId, kind, x, y }` | **Debug.** Pose un mob (`zombie`, `mage`, `goblin`, `bat`) sur une case de sol libre d'une salle. Refusé (`refused`) hors de l'environnement `Development`, puis hors du bac à sable : en `Development` seulement, la seed réservée `0000000SANDBX` génère, sur chaque étage, deux salles nues (le départ au sud, une salle vide au nord) puis les cinq salles easter egg, en colonne et reliées par des couloirs droits, sans ennemi ni boss ; ailleurs, c'est une seed ordinaire. Les mobs ne jouent pas au spawn mais au prochain déplacement du héros. |
 
 `dungeonId` = `runId` renvoyé par `CreateDungeonRun` (gRPC) ou par
@@ -85,6 +85,31 @@ Donner un nouvel identifiant à chaque nouvelle action. La réutilisation d'un
 identifiant avec d'autres paramètres sur le même run renvoie `conflict`. Une
 commande refusée par le jeu peut être réévaluée. `RetryEncounter` s'appuie sur
 l'identifiant de la rencontre pour éviter d'ouvrir deux combats.
+
+### Déplacement du groupe
+
+Le groupe n'a qu'**une position et une salle courante** : il n'y a pas de position
+par joueur. N'importe quel membre du roster envoie `MoveHero`, et c'est tout le
+groupe qui avance. Passer une porte (`+`) fait entrer tout le groupe dans la salle
+suivante en même temps (`currentRoomId` change pour tous). Il n'y a pas de commande
+de changement de salle séparée : un changement de salle, c'est un pas sur une porte.
+
+- **Ack** : l'émetteur reçoit toujours `accepted: true` avec le snapshot, ou un refus
+  `accepted: false` avec `error.code` et `error.message` (§4).
+- **Diffusion** : un seul `DungeonStateChanged` par commande acceptée, envoyé à
+  tous les membres. Un refus ou un rejeu ne diffuse rien.
+- **Refus** : un pas vers un mur, hors de l'étage, vers un mob, ou pendant un
+  combat (`inCombat`) est refusé et l'état reste inchangé pour tout le groupe.
+- **Commandes simultanées** : les commandes d'un même run sont sérialisées
+  (jeton de concurrence `turn`). La première est acceptée ; une autre arrivée
+  en même temps est refusée avec `conflict` (ou évaluée sur le nouvel état si elle
+  arrive après). Le client fait alors `JoinDungeon` puis renvoie, si besoin, une
+  **nouvelle** commande.
+- **Rejeu** : un `commandId` déjà accepté, renvoyé par n'importe quel membre,
+  renvoie l'état courant sans déplacer le groupe une seconde fois.
+- **Resynchronisation** : un client qui a manqué un événement (coupure,
+  reconnexion) rappelle `JoinDungeon` et retrouve l'état exact par le snapshot
+  complet.
 
 ## 3. Événement (serveur → client)
 
