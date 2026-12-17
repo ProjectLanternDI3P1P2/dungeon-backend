@@ -2,6 +2,7 @@ using Dungeon.Application.Features.DungeonRunUseCase.CreateDungeonRun;
 using Dungeon.Application.Features.DungeonRunUseCase.DefeatFloorBoss;
 using Dungeon.Application.Features.DungeonRunUseCase.GetDungeonRunByGameSessionId;
 using Dungeon.Application.Features.DungeonRunUseCase.GetDungeonRunById;
+using Dungeon.Application.Features.DungeonRunUseCase.GetDungeonRunHeroes;
 using Dungeon.Application.Features.DungeonRunUseCase.OpenChest;
 using Dungeon.Presentation.DTO;
 using Dungeon.Presentation.Hubs;
@@ -13,7 +14,10 @@ using ILogger = Serilog.ILogger;
 
 namespace Dungeon.Presentation.Controllers;
 
-/// <summary>Run access and chest opening. Moving goes through <see cref="DungeonHub"/>.</summary>
+/// <summary>
+/// Run access, the heroes' appearance and chest opening. Moving goes through
+/// <see cref="DungeonHub"/>.
+/// </summary>
 [ApiController]
 [Route("api/v1/dungeon-runs")]
 public sealed class DungeonRunController(
@@ -66,6 +70,21 @@ public sealed class DungeonRunController(
     }
 
     /// <summary>
+    /// The heroes of the run and the appearance chosen for each in Player's hero editor,
+    /// read when the client loads the run. A hero Player cannot describe gets the default
+    /// appearance, flagged by <c>isDefaultAppearance</c>, instead of failing the request.
+    /// </summary>
+    [HttpGet("{runId:guid}/heroes")]
+    public async Task<IActionResult> GetHeroes(Guid runId, CancellationToken cancellationToken)
+    {
+        logger.Information("Received request to get the heroes of dungeon run {RunId}.", runId);
+
+        var heroes = await mediator.Send(new GetDungeonRunHeroesQuery(runId), cancellationToken);
+
+        return Ok(heroes);
+    }
+
+    /// <summary>
     /// Simulates a boss defeat in untracked exploration only. Returns 409 for Combat runs
     /// and for a hero outside the boss room.
     /// </summary>
@@ -109,7 +128,11 @@ public sealed class DungeonRunController(
             runId
         );
 
-        var loot = await mediator.Send(new OpenChestCommand(runId, elementId), cancellationToken);
+        string? subject = Request.Headers[DungeonHub.UserIdHeader].ToString().Trim();
+        var loot = await mediator.Send(
+            new OpenChestCommand(runId, elementId, ExternalUserId: subject),
+            cancellationToken
+        );
         var run = await mediator.Send(new GetDungeonRunByIdQuery(runId), cancellationToken);
 
         await dungeonHub.Clients.Group(DungeonHub.GroupName(runId)).DungeonStateChanged(run);

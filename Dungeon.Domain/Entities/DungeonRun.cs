@@ -450,6 +450,15 @@ public sealed class DungeonRun
         }
     }
 
+    public void Abandon()
+    {
+        if (Status != DungeonRunStatus.Active)
+            return;
+
+        Status = DungeonRunStatus.Abandoned;
+        Turn++;
+    }
+
     private RunEncounter RequireEncounter(Guid encounterId) =>
         _encounters.SingleOrDefault(encounter => encounter.Id == encounterId)
         ?? throw new EncounterNotFoundException(Id, encounterId, "no such encounter in this run");

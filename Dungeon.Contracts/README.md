@@ -6,10 +6,13 @@ the Dungeon service.
 ## Installation
 
 Configure the organisation's GitHub Packages NuGet source, then pin a released
-version of the package. Run levels and combat facts require 9.0.0.
+version of the package. Version 10.0.0 exposes the requester and creator
+properties on `CreateDungeonRunRequest` and the initial run snapshot on
+`CreateDungeonRunResponse`.
+Version 11.0.0 adds `AbandonDungeonRun` for the owning Player service.
 
 ```xml
-<PackageReference Include="Dungeon.Contracts" Version="9.0.0" />
+<PackageReference Include="Dungeon.Contracts" Version="[11.0.0]" />
 ```
 
 For a C# gRPC consumer, also reference `Grpc.Net.Client` (or
@@ -44,9 +47,10 @@ and the initial `snapshot` of the run.
   Older clients can omit this field. In that case the server uses 1.
   A retried call returns the original level even if a different level was sent.
 - `seed`: empty for a new dungeon, or a seed of a previous run to replay it.
-- `requested_by_player_id`: the player who asked to start the run (UUID).
-- `creator_player_id`: the creator of the game session (UUID). Player checks that
-  the creator starts the session; Dungeon refuses it again when the two differ.
+- `requested_by_player_id` (field 6, required string) is the authenticated
+  player's UUID.
+- `creator_player_id` (field 7, required string) is the session creator's UUID
+  from Player's stored session. Dungeon rejects the start if the IDs differ.
 
 The response `snapshot` holds the `run_id`, the `game_session_id`, the `status`
 (`active`), the `current_floor`, the `turn` (0), the locked `hero_ids`, the
@@ -67,6 +71,13 @@ both are echoed in the response trailers and carried by every Dungeon log.
 | `FAILED_PRECONDITION` | A hero of the party is already in an active run; the detail lists them. |
 | `ALREADY_EXISTS` | `command_id` already started the run of another game session. |
 | `UNAVAILABLE`, `DEADLINE_EXCEEDED` | Transient: retry with the same `command_id`. |
+
+Use the generated request properties from the [run contract](Protos/dungeon_run_v1.proto).
+Player supplies the authenticated requester and reads the creator from the
+stored game session on every call, including retries. Deploy this client before
+deploying a server that requires both IDs. Older Dungeon servers ignore the
+additional fields. Omitting either ID on the new server returns `INVALID_ARGUMENT`
+before Dungeon stores a run or queues its start event.
 
 ```csharp
 var client = new DungeonRunService.DungeonRunServiceClient(channel);

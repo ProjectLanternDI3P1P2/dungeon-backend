@@ -1,4 +1,6 @@
+using Dungeon.Application.Ports;
 using Dungeon.Infrastructure.Persistence;
+using Dungeon.Test.TestSupport;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
@@ -10,10 +12,10 @@ using Microsoft.Extensions.Options;
 
 namespace Dungeon.Test.Integration;
 
-/// <param name="configureTestServices">Replaces services after the application registered them (fakes).</param>
+/// <param name="configureServices">Replaces services after the application registered them (fakes).</param>
 public sealed class DungeonWebApplicationFactory(
     string connectionString,
-    Action<IServiceCollection>? configureTestServices = null
+    Action<IServiceCollection>? configureServices = null
 ) : WebApplicationFactory<Program>
 {
     protected override void ConfigureWebHost(IWebHostBuilder builder)
@@ -39,10 +41,20 @@ public sealed class DungeonWebApplicationFactory(
                 Options.Create(new DatabaseOptions { DefaultConnection = connectionString })
             );
             services.AddDbContext<DungeonDbContext>(options => options.UseNpgsql(connectionString));
+
+            // Player is not running: the tests choose what it would answer.
+            services.RemoveAll<IHeroAppearanceClient>();
+            services.AddSingleton<FakeHeroAppearanceClient>();
+            services.AddSingleton<IHeroAppearanceClient>(provider =>
+                provider.GetRequiredService<FakeHeroAppearanceClient>()
+            );
+            // A test player connects with its player id as X-User-Id.
+            services.RemoveAll<IPlayerIdentityClient>();
+            services.AddSingleton<IPlayerIdentityClient, PlayerIdAsUserIdIdentityClient>();
         });
-        if (configureTestServices is not null)
+        if (configureServices is not null)
         {
-            builder.ConfigureTestServices(configureTestServices);
+            builder.ConfigureTestServices(configureServices);
         }
     }
 }

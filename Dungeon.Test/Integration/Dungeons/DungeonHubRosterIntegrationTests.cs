@@ -1,12 +1,16 @@
 using System.Net.Http.Json;
 using Dungeon.Application.Features.DungeonRunUseCase.GetDungeonRunById;
 using Dungeon.Application.Features.DungeonUseCase.GetDungeonMap;
+using Dungeon.Application.Ports;
 using Dungeon.Contracts.V1;
 using Dungeon.Presentation.Hubs;
 using FluentAssertions;
 using Grpc.Net.Client;
 using Microsoft.AspNetCore.SignalR.Client;
 using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Moq;
 
 namespace Dungeon.Test.Integration.Dungeons;
 
@@ -28,7 +32,21 @@ public sealed class DungeonHubRosterIntegrationTests : IAsyncLifetime
     public async ValueTask InitializeAsync()
     {
         database = await TestDatabase.CreateAsync($"dungeon_test_hub_roster_{Guid.NewGuid():N}");
-        factory = new DungeonWebApplicationFactory(database.ConnectionString);
+        var identity = new Mock<IPlayerIdentityClient>();
+        identity
+            .Setup(client =>
+                client.ResolvePlayerIdAsync(It.IsAny<string>(), It.IsAny<CancellationToken>())
+            )
+            .ReturnsAsync(
+                (string subject, CancellationToken _) =>
+                    subject.StartsWith("keycloak:", StringComparison.Ordinal)
+                    && Guid.TryParse(subject.AsSpan("keycloak:".Length), out Guid playerId)
+                        ? playerId
+                        : (Guid?)null
+            );
+        factory = new DungeonWebApplicationFactory(database.ConnectionString, services =>
+            services.Replace(ServiceDescriptor.Singleton(identity.Object))
+        );
         runId = await StartPartyRunAsync(firstPlayer, secondPlayer);
     }
 
@@ -192,34 +210,33 @@ public sealed class DungeonHubRosterIntegrationTests : IAsyncLifetime
     {
         TestServer server = factory!.Server;
         HubConnection connection = new HubConnectionBuilder()
-            .WithUrl(
-                new Uri(server.BaseAddress, DungeonHub.Route),
-                options =>
+            .WithUrl(new Uri(server.BaseAddress, DungeonHub.Route), options =>
+            {
+                if (playerId is { } id)
                 {
-                    if (playerId is { } id)
+                    options.Headers[DungeonHub.UserIdHeader] = Subject(id);
+                }
+
+                options.HttpMessageHandlerFactory = _ => server.CreateHandler();
+                options.WebSocketFactory = async (context, cancellationToken) =>
+                {
+                    WebSocketClient client = server.CreateWebSocketClient();
+                    if (playerId is { } wsId)
                     {
-                        options.Headers[DungeonHub.UserIdHeader] = id.ToString();
+                        client.ConfigureRequest = request =>
+                            request.Headers[DungeonHub.UserIdHeader] = Subject(wsId);
                     }
 
-                    options.HttpMessageHandlerFactory = _ => server.CreateHandler();
-                    options.WebSocketFactory = async (context, cancellationToken) =>
-                    {
-                        WebSocketClient client = server.CreateWebSocketClient();
-                        if (playerId is { } wsId)
-                        {
-                            client.ConfigureRequest = request =>
-                                request.Headers[DungeonHub.UserIdHeader] = wsId.ToString();
-                        }
-
-                        return await client.ConnectAsync(context.Uri, cancellationToken);
-                    };
-                }
-            )
+                    return await client.ConnectAsync(context.Uri, cancellationToken);
+                };
+            })
             .Build();
         await connection.StartAsync(TestContext.Current.CancellationToken);
         connections.Add(connection);
         return connection;
     }
+
+    private static string Subject(Guid playerId) => $"keycloak:{playerId}";
 
     private static Task<DungeonCommandResult> JoinAsync(HubConnection connection, Guid dungeonId) =>
         connection.InvokeAsync<DungeonCommandResult>(

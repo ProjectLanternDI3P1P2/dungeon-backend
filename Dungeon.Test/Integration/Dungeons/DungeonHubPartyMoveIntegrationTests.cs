@@ -62,10 +62,8 @@ public sealed class DungeonHubPartyMoveIntegrationTests : IAsyncLifetime
                 ?? int.MaxValue
             )
             .First();
-        List<string> path = FindPath(
-            map,
-            start.Hero,
-            tile => tile == (target.Center.X, target.Center.Y)
+        List<string> path = FindPath(map, start.Hero, tile =>
+            tile == (target.Center.X, target.Center.Y)
         )!;
 
         // Act: the first member leads, step by step, until the party stands in the next room.
@@ -272,21 +270,18 @@ public sealed class DungeonHubPartyMoveIntegrationTests : IAsyncLifetime
     {
         TestServer server = factory!.Server;
         HubConnection connection = new HubConnectionBuilder()
-            .WithUrl(
-                new Uri(server.BaseAddress, DungeonHub.Route),
-                options =>
+            .WithUrl(new Uri(server.BaseAddress, DungeonHub.Route), options =>
+            {
+                options.Headers[DungeonHub.UserIdHeader] = playerId.ToString();
+                options.HttpMessageHandlerFactory = _ => server.CreateHandler();
+                options.WebSocketFactory = async (context, cancellationToken) =>
                 {
-                    options.Headers[DungeonHub.UserIdHeader] = playerId.ToString();
-                    options.HttpMessageHandlerFactory = _ => server.CreateHandler();
-                    options.WebSocketFactory = async (context, cancellationToken) =>
-                    {
-                        WebSocketClient client = server.CreateWebSocketClient();
-                        client.ConfigureRequest = request =>
-                            request.Headers[DungeonHub.UserIdHeader] = playerId.ToString();
-                        return await client.ConnectAsync(context.Uri, cancellationToken);
-                    };
-                }
-            )
+                    WebSocketClient client = server.CreateWebSocketClient();
+                    client.ConfigureRequest = request =>
+                        request.Headers[DungeonHub.UserIdHeader] = playerId.ToString();
+                    return await client.ConnectAsync(context.Uri, cancellationToken);
+                };
+            })
             .Build();
         await connection.StartAsync(TestContext.Current.CancellationToken);
         connections.Add(connection);

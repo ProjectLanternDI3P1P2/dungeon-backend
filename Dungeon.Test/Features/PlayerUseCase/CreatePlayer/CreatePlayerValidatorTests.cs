@@ -35,10 +35,7 @@ public class CreatePlayerValidatorTests
     public void Validate_EmptyId_HasValidationErrorForId()
     {
         // Arrange
-        var command = ValidCommand() with
-        {
-            Id = Guid.Empty,
-        };
+        var command = ValidCommand() with { Id = Guid.Empty };
 
         // Act
         var result = _validator.TestValidate(command);
@@ -51,10 +48,7 @@ public class CreatePlayerValidatorTests
     public void Validate_EmptyName_HasValidationErrorForName()
     {
         // Arrange
-        var command = ValidCommand() with
-        {
-            Name = string.Empty,
-        };
+        var command = ValidCommand() with { Name = string.Empty };
 
         // Act
         var result = _validator.TestValidate(command);
@@ -67,10 +61,7 @@ public class CreatePlayerValidatorTests
     public void Validate_NameExceedsMaximumLength_HasValidationErrorForName()
     {
         // Arrange
-        var command = ValidCommand() with
-        {
-            Name = new string('a', 51),
-        };
+        var command = ValidCommand() with { Name = new string('a', 51) };
 
         // Act
         var result = _validator.TestValidate(command);
@@ -85,10 +76,7 @@ public class CreatePlayerValidatorTests
     public void Validate_InvalidAttack_HasValidationErrorForAttack(int attack)
     {
         // Arrange
-        var command = ValidCommand() with
-        {
-            Attack = attack,
-        };
+        var command = ValidCommand() with { Attack = attack };
 
         // Act
         var result = _validator.TestValidate(command);
@@ -103,10 +91,7 @@ public class CreatePlayerValidatorTests
     public void Validate_InvalidHealth_HasValidationErrorForHealth(int health)
     {
         // Arrange
-        var command = ValidCommand() with
-        {
-            Health = health,
-        };
+        var command = ValidCommand() with { Health = health };
 
         // Act
         var result = _validator.TestValidate(command);
@@ -121,10 +106,7 @@ public class CreatePlayerValidatorTests
     public void Validate_InvalidMaxHealth_HasValidationErrorForMaxHealth(int maxHealth)
     {
         // Arrange
-        var command = ValidCommand() with
-        {
-            MaxHealth = maxHealth,
-        };
+        var command = ValidCommand() with { MaxHealth = maxHealth };
 
         // Act
         var result = _validator.TestValidate(command);

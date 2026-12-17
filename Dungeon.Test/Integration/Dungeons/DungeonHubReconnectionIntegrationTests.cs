@@ -34,14 +34,11 @@ public sealed class DungeonHubReconnectionIntegrationTests : IAsyncLifetime
     public async ValueTask InitializeAsync()
     {
         database = await TestDatabase.CreateAsync($"dungeon_test_reconnect_{Guid.NewGuid():N}");
-        factory = new DungeonWebApplicationFactory(
-            database.ConnectionString,
-            services =>
-            {
-                services.RemoveAll<PresenceRules>();
-                services.AddSingleton(new PresenceRules(Grace));
-            }
-        );
+        factory = new DungeonWebApplicationFactory(database.ConnectionString, services =>
+        {
+            services.RemoveAll<PresenceRules>();
+            services.AddSingleton(new PresenceRules(Grace));
+        });
         runId = await StartPartyRunAsync();
     }
 
@@ -69,16 +66,14 @@ public sealed class DungeonHubReconnectionIntegrationTests : IAsyncLifetime
 
         // Act
         await second.StopAsync(TestContext.Current.CancellationToken);
-        GetDungeonRunByIdResult dropped = await WaitForAsync(
-            toFirst,
-            snapshot => PresenceOf(snapshot, secondPlayer) == PartyPresence.Disconnected
+        GetDungeonRunByIdResult dropped = await WaitForAsync(toFirst, snapshot =>
+            PresenceOf(snapshot, secondPlayer) == PartyPresence.Disconnected
         );
         DungeonCommandResult back = await JoinAsync(await ConnectAsync(secondPlayer));
 
         // Assert: full state back, no notice within the delay, the others see the return.
-        GetDungeonRunByIdResult returned = await WaitForAsync(
-            toFirst,
-            snapshot => PresenceOf(snapshot, secondPlayer) == PartyPresence.Connected
+        GetDungeonRunByIdResult returned = await WaitForAsync(toFirst, snapshot =>
+            PresenceOf(snapshot, secondPlayer) == PartyPresence.Connected
         );
         dropped.Turn.Should().Be(returned.Turn);
         back.Accepted.Should().BeTrue();
@@ -99,9 +94,8 @@ public sealed class DungeonHubReconnectionIntegrationTests : IAsyncLifetime
 
         // Act
         await second.StopAsync(TestContext.Current.CancellationToken);
-        await WaitForAsync(
-            toFirst,
-            snapshot => PresenceOf(snapshot, secondPlayer) == PartyPresence.Absent
+        await WaitForAsync(toFirst, snapshot =>
+            PresenceOf(snapshot, secondPlayer) == PartyPresence.Absent
         );
         DungeonCommandResult move = await MoveAnywhereAsync(first);
         DungeonCommandResult back = await JoinAsync(await ConnectAsync(secondPlayer));
@@ -230,21 +224,18 @@ public sealed class DungeonHubReconnectionIntegrationTests : IAsyncLifetime
     {
         TestServer server = factory!.Server;
         HubConnection connection = new HubConnectionBuilder()
-            .WithUrl(
-                new Uri(server.BaseAddress, DungeonHub.Route),
-                options =>
+            .WithUrl(new Uri(server.BaseAddress, DungeonHub.Route), options =>
+            {
+                options.Headers[DungeonHub.UserIdHeader] = playerId.ToString();
+                options.HttpMessageHandlerFactory = _ => server.CreateHandler();
+                options.WebSocketFactory = async (context, cancellationToken) =>
                 {
-                    options.Headers[DungeonHub.UserIdHeader] = playerId.ToString();
-                    options.HttpMessageHandlerFactory = _ => server.CreateHandler();
-                    options.WebSocketFactory = async (context, cancellationToken) =>
-                    {
-                        WebSocketClient client = server.CreateWebSocketClient();
-                        client.ConfigureRequest = request =>
-                            request.Headers[DungeonHub.UserIdHeader] = playerId.ToString();
-                        return await client.ConnectAsync(context.Uri, cancellationToken);
-                    };
-                }
-            )
+                    WebSocketClient client = server.CreateWebSocketClient();
+                    client.ConfigureRequest = request =>
+                        request.Headers[DungeonHub.UserIdHeader] = playerId.ToString();
+                    return await client.ConnectAsync(context.Uri, cancellationToken);
+                };
+            })
             .Build();
         await connection.StartAsync(TestContext.Current.CancellationToken);
         connections.Add(connection);

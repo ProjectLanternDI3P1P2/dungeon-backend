@@ -2,6 +2,8 @@ using System.Globalization;
 using System.Net;
 using System.Net.Http.Json;
 using Dungeon.Application.Features.DungeonRunUseCase.GetDungeonRunById;
+using Dungeon.Application.Features.DungeonRunUseCase.GetDungeonRunHeroes;
+using Dungeon.Application.Models;
 using Dungeon.Contracts.V1;
 using Dungeon.Domain.Entities;
 using Dungeon.Domain.Enums;
@@ -82,6 +84,56 @@ public sealed class DungeonRunGrpcServiceIntegrationTests : IAsyncLifetime
         // Every gRPC party names its players: the start is published for Leaderboard.
         var db = scope.ServiceProvider.GetRequiredService<DungeonDbContext>();
         (await db.OutboxMessages.AnyAsync(TestContext.Current.CancellationToken)).Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task CreateDungeonRun_Party_ExposesEachHeroAppearanceThroughRest()
+    {
+        // Arrange: one hero customized in Player's editor, one Player cannot describe.
+        Guid customized = Guid.NewGuid();
+        Guid unknown = Guid.NewGuid();
+        HeroAppearance chosen = new(5, "dap1", 9, "mage");
+        factory!.Services.GetRequiredService<FakeHeroAppearanceClient>().Choose(customized, chosen);
+        string creator = Guid.NewGuid().ToString();
+        CreateDungeonRunRequest request = new()
+        {
+            CommandId = Guid.NewGuid().ToString(),
+            GameSessionId = Guid.NewGuid().ToString(),
+            RequestedByPlayerId = creator,
+            CreatorPlayerId = creator,
+            Participants =
+            {
+                new DungeonRunParticipant { HeroId = customized.ToString(), PlayerId = creator },
+                new DungeonRunParticipant
+                {
+                    HeroId = unknown.ToString(),
+                    PlayerId = Guid.NewGuid().ToString(),
+                },
+            },
+        };
+
+        // Act
+        CreateDungeonRunResponse response = await Client.CreateDungeonRunAsync(
+            request,
+            cancellationToken: TestContext.Current.CancellationToken
+        );
+        var heroes = await factory
+            .CreateClient()
+            .GetFromJsonAsync<GetDungeonRunHeroesResult>(
+                $"/api/v1/dungeon-runs/{response.RunId}/heroes",
+                TestContext.Current.CancellationToken
+            );
+
+        // Assert
+        heroes!.RunId.Should().Be(Guid.Parse(response.RunId));
+        // Read back from PostgreSQL, where the participants have no order of their own:
+        // the endpoint sorts them by hero id.
+        RunHeroResult[] expected =
+        [
+            new(customized, chosen, false),
+            new(unknown, HeroAppearance.Default, true),
+        ];
+        heroes.Heroes.Should().Equal(expected.OrderBy(hero => hero.HeroId));
     }
 
     [Fact]
@@ -542,6 +594,65 @@ public sealed class DungeonRunGrpcServiceIntegrationTests : IAsyncLifetime
         RpcException exception = (await act.Should().ThrowAsync<RpcException>()).Which;
         exception.StatusCode.Should().Be(StatusCode.FailedPrecondition);
         exception.Status.Detail.Should().Contain(sharedHero.ToString());
+    }
+
+    [Fact]
+    public async Task AbandonDungeonRun_Replayed_EndsTheRunOnceAndFreesTheHero()
+    {
+        CancellationToken token = TestContext.Current.CancellationToken;
+        Guid heroId = Guid.NewGuid();
+        CreateDungeonRunRequest start = Request(Guid.NewGuid(), Guid.NewGuid(), [heroId]);
+        CreateDungeonRunResponse run = await Client.CreateDungeonRunAsync(
+            start,
+            cancellationToken: token
+        );
+        AbandonDungeonRunRequest abandon = new()
+        {
+            GameSessionId = start.GameSessionId,
+            RunId = run.RunId,
+        };
+
+        (await Client.AbandonDungeonRunAsync(abandon, cancellationToken: token))
+            .Abandoned.Should()
+            .BeTrue();
+        (await Client.AbandonDungeonRunAsync(abandon, cancellationToken: token))
+            .Abandoned.Should()
+            .BeTrue();
+        CreateDungeonRunResponse next = await Client.CreateDungeonRunAsync(
+            Request(Guid.NewGuid(), Guid.NewGuid(), [heroId]),
+            cancellationToken: token
+        );
+        next.RunId.Should().NotBe(run.RunId);
+
+        await using var scope = factory!.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<DungeonDbContext>();
+        var ended = await db.OutboxMessages.SingleAsync(
+            message => message.RoutingKey == "dungeon.dungeon-run-ended.v1",
+            token
+        );
+        DungeonRunEnded result = GameEventEnvelope.Parser.ParseFrom(ended.Body).DungeonRunEnded;
+        result.Outcome.Should().Be(RunOutcome.Abandoned);
+        result.Participants.Should().ContainSingle().Which.HeroId.Should().Be(heroId.ToString());
+    }
+
+    [Fact]
+    public async Task CreateDungeonRun_MissingStartIdentities_StoresNeitherRunNorEvent()
+    {
+        CancellationToken token = TestContext.Current.CancellationToken;
+        CreateDungeonRunRequest request = Request(Guid.NewGuid(), Guid.NewGuid());
+        request.RequestedByPlayerId = string.Empty;
+        request.CreatorPlayerId = string.Empty;
+
+        Func<Task> act = () =>
+            Client.CreateDungeonRunAsync(request, cancellationToken: token).ResponseAsync;
+
+        (await act.Should().ThrowAsync<RpcException>())
+            .Which.StatusCode.Should()
+            .Be(StatusCode.InvalidArgument);
+        await using var scope = factory!.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<DungeonDbContext>();
+        (await db.DungeonRuns.AnyAsync(token)).Should().BeFalse();
+        (await db.OutboxMessages.AnyAsync(token)).Should().BeFalse();
     }
 
     [Fact]

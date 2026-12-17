@@ -85,6 +85,35 @@ public class DungeonRunGrpcServiceTests
     }
 
     [Fact]
+    public void CreateDungeonRun_StartIdentities_KeepTheirContractFieldNumbers()
+    {
+        CreateDungeonRunRequest.RequestedByPlayerIdFieldNumber.Should().Be(6);
+        CreateDungeonRunRequest.CreatorPlayerIdFieldNumber.Should().Be(7);
+    }
+
+    [Fact]
+    public async Task CreateDungeonRun_MapsRequesterAndCreatorIndependently()
+    {
+        Guid requester = Guid.NewGuid();
+        CreateDungeonRunRequest request = Request();
+        request.RequestedByPlayerId = requester.ToString();
+
+        await _service.CreateDungeonRun(
+            request,
+            new FakeServerCallContext(TestContext.Current.CancellationToken)
+        );
+
+        _mediatorMock.Verify(mediator =>
+            mediator.Send(
+                It.Is<CreateDungeonRunCommand>(command =>
+                    command.RequestedByPlayerId == requester && command.CreatorPlayerId == CreatorId
+                ),
+                It.IsAny<CancellationToken>()
+            )
+        );
+    }
+
+    [Fact]
     public async Task CreateDungeonRun_WithASeed_ReplaysThatDungeon()
     {
         // Arrange
@@ -188,6 +217,7 @@ public class DungeonRunGrpcServiceTests
             { "hero_id", "42" },
             { "player_id", "" },
             { "requested_by_player_id", "" },
+            { "creator_player_id", "" },
             { "creator_player_id", "not-a-uuid" },
         };
 

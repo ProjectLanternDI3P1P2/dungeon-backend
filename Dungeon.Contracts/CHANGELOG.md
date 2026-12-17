@@ -1,5 +1,26 @@
 # Changelog
 
+## [11.0.0](https://github.com/ProjectLanternDI3P1P2/dungeon-backend/compare/contracts-v10.0.0...contracts-v11.0.0) (2026-12-16)
+
+
+### Added
+
+* **dungeon:** expose AbandonDungeonRun for Player ([d0cfe10](https://github.com/ProjectLanternDI3P1P2/dungeon-backend/commit/d0cfe10c27b1fa4b4eaff2e7f8d933c5260cf80a))
+* **player:** abandon and resume game ([ecfcdc0](https://github.com/ProjectLanternDI3P1P2/dungeon-backend/commit/ecfcdc085b56c729e8b51268bd4155d221c617be))
+
+
+### Fixed
+
+* **dungeon:** defer Player identity lookup and target Dungeon.Contracts 11 ([9eb23ec](https://github.com/ProjectLanternDI3P1P2/dungeon-backend/commit/9eb23ecb9b059253c5cda7675592170d804d2a3a))
+
+## [10.0.0](https://github.com/ProjectLanternDI3P1P2/dungeon-backend/compare/contracts-v9.0.0...contracts-v10.0.0) (2026-12-16)
+
+
+### Fixed
+
+* **contracts:** require the generated Dungeon run identity properties ([66b2be7](https://github.com/ProjectLanternDI3P1P2/dungeon-backend/commit/66b2be77588addaf748bbe40def9b1a29d458a6c))
+* **contracts:** use the generated Dungeon run identity properties ([01af552](https://github.com/ProjectLanternDI3P1P2/dungeon-backend/commit/01af55243169d056722942d37cbd2bd5933a2b60))
+
 ## [9.0.0](https://github.com/ProjectLanternDI3P1P2/dungeon-backend/compare/contracts-v8.0.0...contracts-v9.0.0) (2026-12-15)
 
 

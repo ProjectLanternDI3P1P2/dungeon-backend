@@ -13,14 +13,16 @@ namespace Dungeon.Application.Features.DungeonRunUseCase.OpenChest;
 /// <summary>
 /// Opens a chest once per run (US-DUNGEON-15.5). The run is locked first, so of two players
 /// opening the same chest at the same time the second waits, then sees it opened and is
-/// refused without asking Rewards anything.
+/// refused without asking Rewards anything. In a run with a party, the opener must be one of
+/// its members: their hero is sent to Rewards as the opener.
 /// </summary>
 public sealed class OpenChestCommandHandler(
     IDungeonRunRepository dungeonRunRepository,
     IDungeonProvider dungeonProvider,
     IClock clock,
     IMessagePublisher messagePublisher,
-    IRewardClient rewardClient
+    IRewardClient rewardClient,
+    IPlayerIdentityClient playerIdentity
 ) : IRequestHandler<OpenChestCommand, ChestLoot>
 {
     // TODO: derive this from the dungeon run once its difficulty is modelled.
@@ -51,6 +53,7 @@ public sealed class OpenChestCommandHandler(
             request.RunId,
             cancellationToken
         );
+        Guid? heroId = await ResolveOpenerHeroIdAsync(run, request, cancellationToken);
         DateTimeOffset openedAt = clock.UtcNow;
 
         // Refused before any call to Rewards when the chest is out of reach, already opened or
@@ -63,7 +66,8 @@ public sealed class OpenChestCommandHandler(
         ChestLoot loot = await GenerateLootAsync(
             run.Id,
             run.CurrentFloor,
-            request,
+            request.ElementId,
+            heroId,
             cancellationToken
         );
         await messagePublisher.PublishAsync(
@@ -78,7 +82,7 @@ public sealed class OpenChestCommandHandler(
             cancellationToken
         );
 
-        return loot;
+        return ForOpener(loot, heroId);
     }
 
     /// <summary>
@@ -94,6 +98,7 @@ public sealed class OpenChestCommandHandler(
             request.RunId,
             cancellationToken
         );
+        Guid? heroId = await ResolveOpenerHeroIdAsync(run, request, cancellationToken);
         OpenedChest? opened = run.OpenedChests.FirstOrDefault(chest =>
             chest.ElementId == request.ElementId
         );
@@ -102,22 +107,72 @@ public sealed class OpenChestCommandHandler(
             throw new ChestNotFoundException(run.Id, run.CurrentFloor, request.ElementId);
         }
 
-        return await GenerateLootAsync(run.Id, opened.Floor, request, cancellationToken);
+        ChestLoot loot = await GenerateLootAsync(
+            run.Id,
+            opened.Floor,
+            request.ElementId,
+            heroId,
+            cancellationToken
+        );
+        return ForOpener(loot, heroId);
+    }
+
+    /// <summary>
+    /// The hero of the caller in a run with a party: Player resolves the <c>X-User-Id</c>, which
+    /// must name exactly one member. Null for a run without a party.
+    /// </summary>
+    private async Task<Guid?> ResolveOpenerHeroIdAsync(
+        DungeonRun run,
+        OpenChestCommand request,
+        CancellationToken cancellationToken
+    )
+    {
+        if (!run.HasRoster)
+        {
+            return null;
+        }
+
+        if (
+            string.IsNullOrWhiteSpace(request.ExternalUserId)
+            || await playerIdentity.ResolvePlayerIdAsync(request.ExternalUserId, cancellationToken)
+                is not { } playerId
+        )
+        {
+            throw new NotRunParticipantException(run.Id);
+        }
+
+        var matches = run.Participants.Where(member => member.PlayerId == playerId).ToArray();
+        if (matches.Length != 1)
+        {
+            throw new NotRunParticipantException(run.Id);
+        }
+
+        return matches[0].HeroId;
     }
 
     private Task<ChestLoot> GenerateLootAsync(
         Guid runId,
         int floor,
-        OpenChestCommand request,
+        Guid elementId,
+        Guid? heroId,
         CancellationToken cancellationToken
     ) =>
         rewardClient.GenerateChestLootAsync(
-            ChestRewardCause.For(runId, floor, request.ElementId),
+            ChestRewardCause.For(runId, floor, elementId),
             runId,
-            request.ElementId,
+            elementId,
             floor + 1,
             // Dungeon runs do not expose a difficulty yet; Rewards' local table uses NORMAL.
             DefaultRewardDifficulty,
+            heroId,
             cancellationToken
         );
+
+    /// <summary>Never offer another participant's hero as a target for a claim.</summary>
+    private static ChestLoot ForOpener(ChestLoot loot, Guid? heroId) =>
+        loot with
+        {
+            OpenerHeroId = heroId == loot.OpenerHeroId ? heroId : null,
+            ReservedForAnotherHero = loot.OpenerHeroId.HasValue && heroId != loot.OpenerHeroId,
+        };
 }

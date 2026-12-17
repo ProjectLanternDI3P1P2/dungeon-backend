@@ -1,9 +1,11 @@
+extern alias PlayerContracts;
 using Dungeon.Contracts.V1;
 using Dungeon.Infrastructure.Grpc.Clients;
 using Dungeon.Infrastructure.Grpc.Configuration;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
+using PlayerContracts::Player.Contracts.V1;
 using Reward.Contracts.V1;
 
 namespace Dungeon.Infrastructure.Grpc;
@@ -15,21 +17,18 @@ public static class GrpcServiceRegistration
         IConfiguration configuration
     )
     {
-        PlayerGrpcClientOptions playerGrpcClientOptions =
-            configuration
-                .GetSection(PlayerGrpcClientOptions.SectionName)
-                .Get<PlayerGrpcClientOptions>()
+        PlayerGrpcClientOptions playerGrpcClientOptions = configuration
+            .GetSection(PlayerGrpcClientOptions.SectionName)
+            .Get<PlayerGrpcClientOptions>()
             ?? new PlayerGrpcClientOptions();
-        RewardGrpcClientOptions rewardGrpcClientOptions =
-            configuration
-                .GetSection(RewardGrpcClientOptions.SectionName)
-                .Get<RewardGrpcClientOptions>()
+        RewardGrpcClientOptions rewardGrpcClientOptions = configuration
+            .GetSection(RewardGrpcClientOptions.SectionName)
+            .Get<RewardGrpcClientOptions>()
             ?? new RewardGrpcClientOptions();
 
-        CombatGrpcClientOptions combatGrpcClientOptions =
-            configuration
-                .GetSection(CombatGrpcClientOptions.SectionName)
-                .Get<CombatGrpcClientOptions>()
+        CombatGrpcClientOptions combatGrpcClientOptions = configuration
+            .GetSection(CombatGrpcClientOptions.SectionName)
+            .Get<CombatGrpcClientOptions>()
             ?? new CombatGrpcClientOptions();
         if (!Uri.TryCreate(combatGrpcClientOptions.Address, UriKind.Absolute, out _))
         {
@@ -43,6 +42,12 @@ public static class GrpcServiceRegistration
             .AddSingleton(Options.Create(playerGrpcClientOptions))
             .AddSingleton(Options.Create(rewardGrpcClientOptions))
             .AddGrpcClient<DungeonPlayerService.DungeonPlayerServiceClient>(options =>
+                options.Address = new Uri(playerGrpcClientOptions.Address)
+            )
+            .Services.AddGrpcClient<PlayerHeroService.PlayerHeroServiceClient>(options =>
+                options.Address = new Uri(playerGrpcClientOptions.Address)
+            )
+            .Services.AddGrpcClient<PlayerIdentityService.PlayerIdentityServiceClient>(options =>
                 options.Address = new Uri(playerGrpcClientOptions.Address)
             )
             .Services.AddGrpcClient<RewardLootService.RewardLootServiceClient>(options =>

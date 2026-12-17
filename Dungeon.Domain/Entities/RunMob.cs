@@ -64,8 +64,7 @@ public sealed class RunMob
         return new RunMob
         {
             ElementId = enemy.Id,
-            Kind =
-                enemy.Kind
+            Kind = enemy.Kind
                 ?? throw new ArgumentException("Only an enemy spawns a mob.", nameof(enemy)),
             X = enemy.Position.X,
             Y = enemy.Position.Y,

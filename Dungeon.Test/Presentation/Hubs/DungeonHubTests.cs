@@ -479,8 +479,8 @@ public class DungeonHubTests
     public async Task JoinDungeon_SendsThePlayerOfTheConnectionToTheRosterCheck()
     {
         // Arrange (AC-2.1): the Gateway identifies the player.
-        Guid playerId = Guid.NewGuid();
-        ConnectAs(playerId.ToString());
+        const string userId = "keycloak-subject";
+        ConnectAs(userId);
 
         // Act
         await _hub.JoinDungeon(new JoinDungeonRequest(DungeonId));
@@ -488,7 +488,7 @@ public class DungeonHubTests
         // Assert
         _mediatorMock.Verify(mediator =>
             mediator.Send(
-                new AuthorizeDungeonRunAccessQuery(DungeonId, playerId, false),
+                new AuthorizeDungeonRunAccessQuery(DungeonId, userId, false),
                 It.IsAny<CancellationToken>()
             )
         );

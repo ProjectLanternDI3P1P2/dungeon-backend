@@ -41,14 +41,11 @@ public sealed class DungeonHubChestIntegrationTests : IAsyncLifetime
     public async ValueTask InitializeAsync()
     {
         database = await TestDatabase.CreateAsync($"dungeon_test_chest_{Guid.NewGuid():N}");
-        factory = new DungeonWebApplicationFactory(
-            database.ConnectionString,
-            services =>
-            {
-                services.RemoveAll<IRewardClient>();
-                services.AddSingleton<IRewardClient>(rewards);
-            }
-        );
+        factory = new DungeonWebApplicationFactory(database.ConnectionString, services =>
+        {
+            services.RemoveAll<IRewardClient>();
+            services.AddSingleton<IRewardClient>(rewards);
+        });
         channel = GrpcChannel.ForAddress(
             "http://localhost",
             new GrpcChannelOptions { HttpHandler = factory.Server.CreateHandler() }
@@ -204,21 +201,18 @@ public sealed class DungeonHubChestIntegrationTests : IAsyncLifetime
     {
         TestServer server = factory!.Server;
         HubConnection connection = new HubConnectionBuilder()
-            .WithUrl(
-                new Uri(server.BaseAddress, DungeonHub.Route),
-                options =>
+            .WithUrl(new Uri(server.BaseAddress, DungeonHub.Route), options =>
+            {
+                options.Headers[DungeonHub.UserIdHeader] = playerId.ToString();
+                options.HttpMessageHandlerFactory = _ => server.CreateHandler();
+                options.WebSocketFactory = async (context, cancellationToken) =>
                 {
-                    options.Headers[DungeonHub.UserIdHeader] = playerId.ToString();
-                    options.HttpMessageHandlerFactory = _ => server.CreateHandler();
-                    options.WebSocketFactory = async (context, cancellationToken) =>
-                    {
-                        WebSocketClient client = server.CreateWebSocketClient();
-                        client.ConfigureRequest = request =>
-                            request.Headers[DungeonHub.UserIdHeader] = playerId.ToString();
-                        return await client.ConnectAsync(context.Uri, cancellationToken);
-                    };
-                }
-            )
+                    WebSocketClient client = server.CreateWebSocketClient();
+                    client.ConfigureRequest = request =>
+                        request.Headers[DungeonHub.UserIdHeader] = playerId.ToString();
+                    return await client.ConnectAsync(context.Uri, cancellationToken);
+                };
+            })
             .Build();
         await connection.StartAsync(TestContext.Current.CancellationToken);
         connections.Add(connection);
@@ -271,6 +265,7 @@ public sealed class DungeonHubChestIntegrationTests : IAsyncLifetime
             Guid chestId,
             int floor,
             string difficulty,
+            Guid? openerHeroId,
             CancellationToken cancellationToken
         )
         {
@@ -282,18 +277,15 @@ public sealed class DungeonHubChestIntegrationTests : IAsyncLifetime
             }
 
             bool alreadyGenerated = generated.ContainsKey(commandId);
-            ChestLoot loot = generated.GetOrAdd(
-                commandId,
-                _ => new ChestLoot(
-                    Guid.NewGuid(),
-                    dungeonRunId,
-                    chestId,
-                    floor,
-                    difficulty,
-                    false,
-                    [new ChestLootItem(Guid.NewGuid(), "Lantern oil", "COMMON", 2)]
-                )
-            );
+            ChestLoot loot = generated.GetOrAdd(commandId, _ => new ChestLoot(
+                Guid.NewGuid(),
+                dungeonRunId,
+                chestId,
+                floor,
+                difficulty,
+                false,
+                [new ChestLootItem(Guid.NewGuid(), "Lantern oil", "COMMON", 2)]
+            ));
             return Task.FromResult(loot with { AlreadyGenerated = alreadyGenerated });
         }
     }

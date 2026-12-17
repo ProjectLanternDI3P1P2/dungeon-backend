@@ -47,16 +47,13 @@ public sealed class DungeonHubSharedCombatIntegrationTests : IAsyncLifetime
     public async ValueTask InitializeAsync()
     {
         database = await TestDatabase.CreateAsync($"dungeon_test_shared_combat_{Guid.NewGuid():N}");
-        factory = new DungeonWebApplicationFactory(
-            database.ConnectionString,
-            services =>
-            {
-                services.RemoveAll<EncounterRules>();
-                services.AddSingleton(new EncounterRules(EncounterMode.Combat, 1, 6));
-                services.RemoveAll<ICombatGateway>();
-                services.AddSingleton<ICombatGateway>(combat);
-            }
-        );
+        factory = new DungeonWebApplicationFactory(database.ConnectionString, services =>
+        {
+            services.RemoveAll<EncounterRules>();
+            services.AddSingleton(new EncounterRules(EncounterMode.Combat, 1, 6));
+            services.RemoveAll<ICombatGateway>();
+            services.AddSingleton<ICombatGateway>(combat);
+        });
         channel = GrpcChannel.ForAddress(
             "http://localhost",
             new GrpcChannelOptions { HttpHandler = factory.Server.CreateHandler() }
@@ -103,10 +100,9 @@ public sealed class DungeonHubSharedCombatIntegrationTests : IAsyncLifetime
             new MoveHeroRequest(Guid.NewGuid(), runId, "north"),
             TestContext.Current.CancellationToken
         );
-        using HttpClient rest = factory!.CreateClient();
-        HttpResponseMessage chest = await rest.PostAsync(
-            $"/api/v1/dungeon-runs/{runId}/chests/{Guid.NewGuid()}/open",
-            null,
+        DungeonCommandResult chest = await member.InvokeAsync<DungeonCommandResult>(
+            nameof(DungeonHub.OpenChest),
+            new OpenChestRequest(Guid.NewGuid(), runId, Guid.NewGuid()),
             TestContext.Current.CancellationToken
         );
 
@@ -114,7 +110,8 @@ public sealed class DungeonHubSharedCombatIntegrationTests : IAsyncLifetime
         move.Accepted.Should().BeFalse();
         move.Error!.Code.Should().Be(DungeonCommandErrorCodes.InCombat);
         move.Error.Message.Should().Contain("combat");
-        chest.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        chest.Accepted.Should().BeFalse();
+        chest.Error!.Code.Should().Be(DungeonCommandErrorCodes.InCombat);
         (await JoinAsync(member)).Snapshot!.Turn.Should().Be(run.Turn);
     }
 
@@ -271,21 +268,18 @@ public sealed class DungeonHubSharedCombatIntegrationTests : IAsyncLifetime
     {
         TestServer server = factory!.Server;
         HubConnection connection = new HubConnectionBuilder()
-            .WithUrl(
-                new Uri(server.BaseAddress, DungeonHub.Route),
-                options =>
+            .WithUrl(new Uri(server.BaseAddress, DungeonHub.Route), options =>
+            {
+                options.Headers[DungeonHub.UserIdHeader] = playerId.ToString();
+                options.HttpMessageHandlerFactory = _ => server.CreateHandler();
+                options.WebSocketFactory = async (context, cancellationToken) =>
                 {
-                    options.Headers[DungeonHub.UserIdHeader] = playerId.ToString();
-                    options.HttpMessageHandlerFactory = _ => server.CreateHandler();
-                    options.WebSocketFactory = async (context, cancellationToken) =>
-                    {
-                        WebSocketClient client = server.CreateWebSocketClient();
-                        client.ConfigureRequest = request =>
-                            request.Headers[DungeonHub.UserIdHeader] = playerId.ToString();
-                        return await client.ConnectAsync(context.Uri, cancellationToken);
-                    };
-                }
-            )
+                    WebSocketClient client = server.CreateWebSocketClient();
+                    client.ConfigureRequest = request =>
+                        request.Headers[DungeonHub.UserIdHeader] = playerId.ToString();
+                    return await client.ConnectAsync(context.Uri, cancellationToken);
+                };
+            })
             .Build();
         await connection.StartAsync(TestContext.Current.CancellationToken);
         connections.Add(connection);

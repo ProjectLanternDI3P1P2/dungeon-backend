@@ -18,11 +18,10 @@ public sealed class GetDungeonRunByGameSessionIdQueryHandler(
         CancellationToken cancellationToken
     )
     {
-        DungeonRun run =
-            await dungeonRunRepository.FindByGameSessionIdAsync(
-                request.GameSessionId,
-                cancellationToken
-            )
+        DungeonRun run = await dungeonRunRepository.FindByGameSessionIdAsync(
+            request.GameSessionId,
+            cancellationToken
+        )
             ?? throw new KeyNotFoundException(
                 $"Dungeon run not found for GameSessionId '{request.GameSessionId}'."
             );

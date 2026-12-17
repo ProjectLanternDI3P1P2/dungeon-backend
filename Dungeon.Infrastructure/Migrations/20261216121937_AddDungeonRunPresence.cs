@@ -29,10 +29,11 @@ namespace Dungeon.Infrastructure.Migrations
                 },
                 constraints: table =>
                 {
-                    table.PrimaryKey(
-                        "PK_DungeonRunConnections",
-                        x => new { x.RunId, x.ConnectionId }
-                    );
+                    table.PrimaryKey("PK_DungeonRunConnections", x => new
+                    {
+                        x.RunId,
+                        x.ConnectionId,
+                    });
                     table.ForeignKey(
                         name: "FK_DungeonRunConnections_DungeonRuns_RunId",
                         column: x => x.RunId,

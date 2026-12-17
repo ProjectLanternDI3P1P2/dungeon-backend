@@ -81,10 +81,11 @@ namespace Dungeon.Infrastructure.Migrations
                 },
                 constraints: table =>
                 {
-                    table.PrimaryKey(
-                        "PK_DungeonRunParticipants",
-                        x => new { x.DungeonRunId, x.HeroId }
-                    );
+                    table.PrimaryKey("PK_DungeonRunParticipants", x => new
+                    {
+                        x.DungeonRunId,
+                        x.HeroId,
+                    });
                     table.ForeignKey(
                         name: "FK_DungeonRunParticipants_DungeonRuns_DungeonRunId",
                         column: x => x.DungeonRunId,

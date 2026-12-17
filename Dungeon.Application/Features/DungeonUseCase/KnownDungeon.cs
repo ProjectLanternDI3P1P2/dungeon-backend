@@ -24,8 +24,7 @@ internal static class KnownDungeon
         // The validator has already rejected malformed seeds (422).
         Seed seed = Seed.Parse(seedText);
 
-        DungeonRun run =
-            await dungeonRunRepository.FindLatestBySeedAsync(seed, cancellationToken)
+        DungeonRun run = await dungeonRunRepository.FindLatestBySeedAsync(seed, cancellationToken)
             ?? throw new KeyNotFoundException($"Dungeon not found with seed '{seed}'.");
 
         GeneratedDungeon dungeon = dungeonProvider.Get(run);

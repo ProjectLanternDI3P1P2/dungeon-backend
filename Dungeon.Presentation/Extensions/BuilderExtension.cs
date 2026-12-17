@@ -39,19 +39,19 @@ public static class BuilderExtension
 
     public static WebApplicationBuilder ConfigureApi(this WebApplicationBuilder builder)
     {
-        string[] allowedOrigins =
-            builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>() ?? [];
+        string[] allowedOrigins = builder
+            .Configuration.GetSection("Cors:AllowedOrigins")
+            .Get<string[]>()
+            ?? [];
         builder.Services.AddCors(options =>
-            options.AddPolicy(
-                LocalFrontendsCorsPolicy,
-                policy =>
-                    policy
-                        .WithOrigins(allowedOrigins)
-                        .AllowAnyHeader()
-                        .AllowAnyMethod()
-                        // The SignalR client negotiates with credentials by default.
-                        .AllowCredentials()
-                        .WithExposedHeaders("X-Correlation-Id")
+            options.AddPolicy(LocalFrontendsCorsPolicy, policy =>
+                policy
+                    .WithOrigins(allowedOrigins)
+                    .AllowAnyHeader()
+                    .AllowAnyMethod()
+                    // The SignalR client negotiates with credentials by default.
+                    .AllowCredentials()
+                    .WithExposedHeaders("X-Correlation-Id")
             )
         );
 
@@ -88,19 +88,18 @@ public static class BuilderExtension
         string? redisConnectionString = builder.Configuration.GetConnectionString("Redis");
         if (!string.IsNullOrWhiteSpace(redisConnectionString))
         {
-            signalR.AddStackExchangeRedis(
-                redisConnectionString,
-                options =>
-                    options.Configuration.ChannelPrefix = RedisChannel.Literal(
-                        "lantern:dungeon:signalr"
-                    )
+            signalR.AddStackExchangeRedis(redisConnectionString, options =>
+                options.Configuration.ChannelPrefix = RedisChannel.Literal(
+                    "lantern:dungeon:signalr"
+                )
             );
         }
         builder.Services.Configure<DungeonHubOptions>(
             builder.Configuration.GetSection(DungeonHubOptions.SectionName)
         );
-        DungeonHubOptions hubOptions =
-            builder.Configuration.GetSection(DungeonHubOptions.SectionName).Get<DungeonHubOptions>()
+        DungeonHubOptions hubOptions = builder
+            .Configuration.GetSection(DungeonHubOptions.SectionName)
+            .Get<DungeonHubOptions>()
             ?? new DungeonHubOptions();
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(hubOptions.ReconnectionGraceSeconds);
         builder.Services.AddSingleton(

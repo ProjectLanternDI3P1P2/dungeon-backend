@@ -1,4 +1,5 @@
 using System.Globalization;
+using Dungeon.Application.Features.DungeonRunUseCase.AbandonDungeonRun;
 using Dungeon.Application.Features.DungeonRunUseCase.CreateDungeonRun;
 using Dungeon.Application.Features.DungeonRunUseCase.GetDungeonRunByGameSessionId;
 using Dungeon.Application.Features.DungeonRunUseCase.GetDungeonRunById;
@@ -13,7 +14,7 @@ using ILogger = Serilog.ILogger;
 namespace Dungeon.Presentation.Grpc.Services;
 
 /// <summary>
-/// Internal gRPC surface through which Player starts the run of a game session
+/// Internal gRPC surface through which Player starts or abandons a game session's run
 /// (ADR-GLOB-011). Never exposed to clients: REST and SignalR stay the public APIs.
 /// </summary>
 public sealed class DungeonRunGrpcService(IMediator mediator, ILogger logger)
@@ -76,6 +77,21 @@ public sealed class DungeonRunGrpcService(IMediator mediator, ILogger logger)
             DungeonLevel = run.DungeonLevel,
             Snapshot = ToSnapshot(run),
         };
+    }
+
+    public override async Task<AbandonDungeonRunResponse> AbandonDungeonRun(
+        AbandonDungeonRunRequest request,
+        ServerCallContext context
+    )
+    {
+        bool abandoned = await mediator.Send(
+            new AbandonDungeonRunCommand(
+                ParseUuid(request.GameSessionId, "game_session_id"),
+                ParseUuid(request.RunId, "run_id")
+            ),
+            context.CancellationToken
+        );
+        return new AbandonDungeonRunResponse { Abandoned = abandoned };
     }
 
     private static DungeonRunSnapshot ToSnapshot(GetDungeonRunByIdResult run)

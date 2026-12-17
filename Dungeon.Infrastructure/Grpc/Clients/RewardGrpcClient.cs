@@ -19,6 +19,7 @@ public sealed class RewardGrpcClient(
         Guid chestId,
         int floor,
         string difficulty,
+        Guid? openerHeroId,
         CancellationToken cancellationToken
     )
     {
@@ -34,6 +35,7 @@ public sealed class RewardGrpcClient(
                     ChestId = chestId.ToString(),
                     Floor = floor,
                     Difficulty = difficulty,
+                    OpenerHeroId = openerHeroId?.ToString() ?? string.Empty,
                 },
                 new CallOptions(
                     deadline: DateTime.UtcNow.AddSeconds(settings.TimeoutSeconds),
@@ -65,7 +67,9 @@ public sealed class RewardGrpcClient(
                     item.Rarity,
                     item.Quantity
                 ))
-                .ToList()
+                .ToList(),
+            Guid.TryParse(reply.OpenerHeroId, out Guid opener) ? opener : null,
+            reply.AlreadyClaimed
         );
     }
 }

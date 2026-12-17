@@ -86,9 +86,7 @@ public class DeterministicRandomTests
         ulong lowerFloor = DeterministicRandom.ForStream(seed, RandomStream.Layout, 1).NextUInt64();
 
         // Assert
-        new[] { layout, mobs, lowerFloor }
-            .Should()
-            .OnlyHaveUniqueItems();
+        new[] { layout, mobs, lowerFloor }.Should().OnlyHaveUniqueItems();
     }
 
     [Theory]
