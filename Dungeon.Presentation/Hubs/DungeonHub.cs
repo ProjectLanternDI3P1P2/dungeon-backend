@@ -1,5 +1,6 @@
 using Dungeon.Application.Abstractions;
 using Dungeon.Application.Features.DungeonRunUseCase.AuthorizeDungeonRunAccess;
+using Dungeon.Application.Features.DungeonRunUseCase.DrinkPotion;
 using Dungeon.Application.Features.DungeonRunUseCase.GetDungeonRunById;
 using Dungeon.Application.Features.DungeonRunUseCase.MoveHero;
 using Dungeon.Application.Features.DungeonRunUseCase.OpenChest;
@@ -163,6 +164,29 @@ public sealed class DungeonHub(
         return ExecuteAsync(request.CommandId, request.DungeonId, cancellationToken =>
             mediator.Send(
                 new MoveHeroCommand(request.DungeonId, request.Direction, request.CommandId),
+                cancellationToken
+            )
+        );
+    }
+
+    /// <summary>The hero of the calling player drinks a potion of their bag, out of a fight.</summary>
+    public Task<DungeonCommandResult> DrinkPotion(DrinkPotionRequest request)
+    {
+        logger.Information(
+            "Command {CommandId}: drink potion {ItemInstanceId} in dungeon run {DungeonId}.",
+            request.CommandId,
+            request.ItemInstanceId,
+            request.DungeonId
+        );
+
+        return ExecuteAsync(request.CommandId, request.DungeonId, cancellationToken =>
+            mediator.Send(
+                new DrinkPotionCommand(
+                    request.DungeonId,
+                    request.ItemInstanceId,
+                    GetUserId(),
+                    request.CommandId
+                ),
                 cancellationToken
             )
         );
@@ -433,6 +457,15 @@ public sealed class DungeonHub(
                 commandId,
                 DungeonCommandErrorCodes.Conflict,
                 "The run was changed by another command. Resynchronize and try again."
+            );
+        }
+        catch (ServiceUnavailableException exception)
+        {
+            logger.Warning(exception, "Hub command {CommandId}: a service is down.", commandId);
+            return DungeonCommandResult.Refuse(
+                commandId,
+                DungeonCommandErrorCodes.Unavailable,
+                exception.Message
             );
         }
         catch (Exception exception) when (exception is not OperationCanceledException)

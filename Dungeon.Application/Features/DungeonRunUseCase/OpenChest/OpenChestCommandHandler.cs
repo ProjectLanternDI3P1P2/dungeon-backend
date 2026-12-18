@@ -20,7 +20,6 @@ public sealed class OpenChestCommandHandler(
     IDungeonRunRepository dungeonRunRepository,
     IDungeonProvider dungeonProvider,
     IClock clock,
-    IMessagePublisher messagePublisher,
     IRewardClient rewardClient,
     IPlayerIdentityClient playerIdentity
 ) : IRequestHandler<OpenChestCommand, ChestLoot>
@@ -48,12 +47,15 @@ public sealed class OpenChestCommandHandler(
             return await ReplayAsync(request, cancellationToken);
         }
 
-        await dungeonRunRepository.LockRunAsync(request.RunId, cancellationToken);
+        await dungeonRunRepository.LockAsync(request.RunId, cancellationToken);
         DungeonRun run = await dungeonRunRepository.GetRequiredAsync(
             request.RunId,
             cancellationToken
         );
-        Guid? heroId = await ResolveOpenerHeroIdAsync(run, request, cancellationToken);
+        Guid? heroId = (
+            await playerIdentity.FindCallerHeroAsync(run, request.ExternalUserId, cancellationToken)
+        )?.HeroId;
+
         DateTimeOffset openedAt = clock.UtcNow;
 
         // Refused before any call to Rewards when the chest is out of reach, already opened or
@@ -70,16 +72,17 @@ public sealed class OpenChestCommandHandler(
             heroId,
             cancellationToken
         );
-        await messagePublisher.PublishAsync(
-            ChestOpenedMessageFactory.Create(
-                run.Id,
-                run.GameSessionId,
-                run.Seed.ToString(),
-                run.CurrentFloor,
-                request.ElementId,
-                openedAt
-            ),
-            cancellationToken
+        dungeonRunRepository.AddOutboxMessage(
+            OutboxMessages.From(
+                ChestOpenedMessageFactory.Create(
+                    run.Id,
+                    run.GameSessionId,
+                    run.Seed.ToString(),
+                    run.CurrentFloor,
+                    request.ElementId,
+                    openedAt
+                )
+            )
         );
 
         return ForOpener(loot, heroId);
@@ -98,7 +101,9 @@ public sealed class OpenChestCommandHandler(
             request.RunId,
             cancellationToken
         );
-        Guid? heroId = await ResolveOpenerHeroIdAsync(run, request, cancellationToken);
+        Guid? heroId = (
+            await playerIdentity.FindCallerHeroAsync(run, request.ExternalUserId, cancellationToken)
+        )?.HeroId;
         OpenedChest? opened = run.OpenedChests.FirstOrDefault(chest =>
             chest.ElementId == request.ElementId
         );
@@ -115,39 +120,6 @@ public sealed class OpenChestCommandHandler(
             cancellationToken
         );
         return ForOpener(loot, heroId);
-    }
-
-    /// <summary>
-    /// The hero of the caller in a run with a party: Player resolves the <c>X-User-Id</c>, which
-    /// must name exactly one member. Null for a run without a party.
-    /// </summary>
-    private async Task<Guid?> ResolveOpenerHeroIdAsync(
-        DungeonRun run,
-        OpenChestCommand request,
-        CancellationToken cancellationToken
-    )
-    {
-        if (!run.HasRoster)
-        {
-            return null;
-        }
-
-        if (
-            string.IsNullOrWhiteSpace(request.ExternalUserId)
-            || await playerIdentity.ResolvePlayerIdAsync(request.ExternalUserId, cancellationToken)
-                is not { } playerId
-        )
-        {
-            throw new NotRunParticipantException(run.Id);
-        }
-
-        var matches = run.Participants.Where(member => member.PlayerId == playerId).ToArray();
-        if (matches.Length != 1)
-        {
-            throw new NotRunParticipantException(run.Id);
-        }
-
-        return matches[0].HeroId;
     }
 
     private Task<ChestLoot> GenerateLootAsync(

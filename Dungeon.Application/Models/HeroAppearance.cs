@@ -11,11 +11,13 @@ namespace Dungeon.Application.Models;
 /// Class code, for example <c>warrior</c>: the client derives the headwear and the gear from
 /// it, as it does in a fight. Null when Player cannot describe the hero.
 /// </param>
+/// <param name="Gender"><c>female</c> or <c>male</c>; null when Player does not send it.</param>
 public sealed record HeroAppearance(
     int SkinTone,
     string HairStyle,
     int? HairColor,
-    string? ClassCode = null
+    string? ClassCode = null,
+    string? Gender = null
 )
 {
     /// <summary>

@@ -10,6 +10,11 @@ public sealed record JoinDungeonRequest(Guid DungeonId);
 /// <param name="Direction">north, east, south or west: one tile per command (turn-based).</param>
 public sealed record MoveHeroRequest(Guid CommandId, Guid DungeonId, string Direction);
 
+/// <summary>The hero of the calling player drinks a potion out of a fight. It costs no turn.</summary>
+/// <param name="CommandId">Keep it for every retry on the same potion until the answer is certain.</param>
+/// <param name="ItemInstanceId">The potion in the hero's bag, as Rewards lists it.</param>
+public sealed record DrinkPotionRequest(Guid CommandId, Guid DungeonId, Guid ItemInstanceId);
+
 /// <summary>Debug only: a mob on a tile of the sandbox dungeon (seed <c>0000000SANDBX</c>).</summary>
 /// <param name="Kind">zombie, mage, goblin or bat.</param>
 public sealed record SpawnMobRequest(Guid CommandId, Guid DungeonId, string Kind, int X, int Y);
@@ -72,12 +77,12 @@ public static class DungeonCommandErrorCodes
     /// <summary>Another command changed the run at the same time: resynchronize and retry (HTTP 409).</summary>
     public const string Conflict = "conflict";
 
-    /// <summary>The party is in a fight: no move or chest until Combat reports the outcome (HTTP 409).</summary>
+    /// <summary>The party is in a fight: no move and no potion until Combat reports the outcome (HTTP 409).</summary>
     public const string InCombat = "inCombat";
 
     /// <summary>
-    /// A service the command needs (Rewards) did not answer. Nothing changed: retry with the same
-    /// commandId (HTTP 503).
+    /// Player or Rewards did not answer (HTTP 503). What was asked may still have been done:
+    /// retry with the same command id.
     /// </summary>
     public const string Unavailable = "unavailable";
 

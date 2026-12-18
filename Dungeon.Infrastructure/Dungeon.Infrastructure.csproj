@@ -32,16 +32,16 @@
     <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="10.0.4" />
     <PackageReference Include="Scrutor" Version="7.0.0" />
     <PackageReference Include="RabbitMQ.Client" Version="7.3.1" />
-    <PackageReference Include="Combat.Contracts" Version="3.0.0" />
+    <PackageReference Include="Combat.Contracts" Version="4.0.0" />
     <!-- Aliased: its root namespace Player would hide the Player entity. Compile assets stay
          here, so referencing projects keep the entity; the assembly still ships at runtime. -->
     <PackageReference
       Include="Player.Contracts"
-      Version="8.0.0"
+      Version="9.0.0"
       Aliases="PlayerContracts"
       PrivateAssets="compile"
     />
-    <PackageReference Include="Reward.Contracts" Version="8.0.0" />
+    <PackageReference Include="Reward.Contracts" Version="9.0.0" />
   </ItemGroup>
 
   <ItemGroup>

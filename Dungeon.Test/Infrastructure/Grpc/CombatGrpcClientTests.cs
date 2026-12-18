@@ -1,0 +1,61 @@
+using Combat.Contracts.V1;
+using Dungeon.Application.Ports;
+using Dungeon.Infrastructure.Grpc.Clients;
+using Dungeon.Infrastructure.Grpc.Configuration;
+using FluentAssertions;
+using Grpc.Core;
+using Microsoft.Extensions.Options;
+using Moq;
+
+namespace Dungeon.Test.Infrastructure.Grpc;
+
+public class CombatGrpcClientTests
+{
+    [Fact]
+    public async Task CreateCombatAsync_SendsTheRunDungeonLevel()
+    {
+        // Arrange
+        Guid combatId = Guid.NewGuid();
+        CreateCombatRequest? sent = null;
+        Mock<CombatService.CombatServiceClient> service = new();
+        service
+            .Setup(client =>
+                client.CreateCombatAsync(It.IsAny<CreateCombatRequest>(), It.IsAny<CallOptions>())
+            )
+            .Callback<CreateCombatRequest, CallOptions>((request, _) => sent = request)
+            .Returns(
+                new AsyncUnaryCall<CreateCombatResponse>(
+                    Task.FromResult(new CreateCombatResponse { CombatId = combatId.ToString() }),
+                    Task.FromResult(new Metadata()),
+                    () => Status.DefaultSuccess,
+                    () => [],
+                    () => { }
+                )
+            );
+        CombatGrpcClient client = new(
+            service.Object,
+            Options.Create(new CombatGrpcClientOptions())
+        );
+        CombatEncounterRequest request = new(
+            Guid.NewGuid(),
+            Guid.NewGuid(),
+            Guid.NewGuid(),
+            2,
+            1,
+            false,
+            [new CombatEncounterHero(Guid.NewGuid(), null, null)],
+            [new CombatEncounterMonster(Guid.NewGuid(), false)],
+            3
+        );
+
+        // Act
+        Guid result = await client.CreateCombatAsync(
+            request,
+            TestContext.Current.CancellationToken
+        );
+
+        // Assert
+        result.Should().Be(combatId);
+        sent!.DungeonLevel.Should().Be(3);
+    }
+}

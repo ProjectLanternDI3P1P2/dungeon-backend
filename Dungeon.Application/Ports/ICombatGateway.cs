@@ -13,6 +13,7 @@ public interface ICombatGateway
 
 /// <param name="EncounterId">Idempotency key of the call (command id).</param>
 /// <param name="Floor">1-based floor (Combat's convention).</param>
+/// <param name="DungeonLevel">The run's dungeon level: monsters grow with NG+ = level - 1.</param>
 public sealed record CombatEncounterRequest(
     Guid EncounterId,
     Guid RunId,
@@ -21,7 +22,8 @@ public sealed record CombatEncounterRequest(
     int RoomId,
     bool IsBoss,
     IReadOnlyList<CombatEncounterHero> Heroes,
-    IReadOnlyList<CombatEncounterMonster> Monsters
+    IReadOnlyList<CombatEncounterMonster> Monsters,
+    int DungeonLevel
 );
 
 public sealed record CombatEncounterHero(Guid HeroId, int? CurrentHp, int? CurrentMana);

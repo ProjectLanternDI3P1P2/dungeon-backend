@@ -79,13 +79,12 @@ public sealed class DungeonRunRepository(DungeonDbContext dbContext) : IDungeonR
         }
     }
 
-    public async Task LockRunAsync(Guid runId, CancellationToken cancellationToken)
+    public async Task LockAsync(Guid runId, CancellationToken cancellationToken)
     {
         if (dbContext.Database.IsNpgsql())
         {
-            string key = $"dungeon-run:{runId:D}";
             await dbContext.Database.ExecuteSqlAsync(
-                $"SELECT pg_advisory_xact_lock(hashtextextended({key}, 0))",
+                $"SELECT 1 FROM \"DungeonRuns\" WHERE \"DungeonRunId\" = {runId} FOR UPDATE",
                 cancellationToken
             );
         }

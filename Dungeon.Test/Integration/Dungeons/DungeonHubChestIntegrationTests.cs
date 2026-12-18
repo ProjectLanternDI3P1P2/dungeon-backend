@@ -259,6 +259,14 @@ public sealed class DungeonHubChestIntegrationTests : IAsyncLifetime
 
         public bool FailNext { get; set; }
 
+        public Task<IReadOnlyList<PotionEffect>> UseRunConsumableAsync(
+            Guid heroId,
+            Guid itemInstanceId,
+            string idempotencyKey,
+            IReadOnlyCollection<PotionEffectKind> usefulEffects,
+            CancellationToken cancellationToken
+        ) => throw new NotSupportedException();
+
         public Task<ChestLoot> GenerateChestLootAsync(
             Guid commandId,
             Guid dungeonRunId,

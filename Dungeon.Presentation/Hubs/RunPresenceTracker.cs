@@ -139,7 +139,11 @@ public sealed class RunPresenceTracker(
             );
             await BroadcastAsync(runId, stopping);
         }
-        catch (OperationCanceledException) { }
+        catch (OperationCanceledException) when (stopping.IsCancellationRequested)
+        {
+            // The host is stopping. There is no longer a hub to notify.
+            return;
+        }
         catch (Exception exception)
         {
             logger.Warning(
