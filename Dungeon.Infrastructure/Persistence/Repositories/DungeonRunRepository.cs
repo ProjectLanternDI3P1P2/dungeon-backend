@@ -118,6 +118,17 @@ public sealed class DungeonRunRepository(DungeonDbContext dbContext) : IDungeonR
         }
     }
 
+    public async Task LockAsync(Guid runId, CancellationToken cancellationToken)
+    {
+        if (dbContext.Database.IsNpgsql())
+        {
+            await dbContext.Database.ExecuteSqlAsync(
+                $"SELECT 1 FROM \"DungeonRuns\" WHERE \"DungeonRunId\" = {runId} FOR UPDATE",
+                cancellationToken
+            );
+        }
+    }
+
     public async Task<bool> TryRegisterCommandAsync(
         DungeonCommandReceipt receipt,
         CancellationToken cancellationToken

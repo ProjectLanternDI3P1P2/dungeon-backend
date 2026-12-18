@@ -80,8 +80,8 @@ The internal gRPC endpoint exposes:
 - `DungeonPlayerService/GetPlayer`: the template example.
 
 Clients reach the service through REST for non-gameplay reads and through the
-SignalR `DungeonHub` at `/hubs/dungeons` for gameplay (moving, descending): its
-contract is in [docs/architecture/DUNGEON_HUB.fr.md](docs/architecture/DUNGEON_HUB.fr.md).
+SignalR `DungeonHub` at `/hubs/dungeons` for gameplay (moving, descending, drinking
+a potion): its contract is in [docs/architecture/DUNGEON_HUB.fr.md](docs/architecture/DUNGEON_HUB.fr.md).
 Locally, gRPC listens on
 `http://localhost:8081`; Docker binds it only to loopback. In Kubernetes, expose
 that port through an internal-only Service, never through the ingress.
@@ -94,8 +94,8 @@ contract base class; no additional `MapGrpcService<T>()` call is needed.
 Handlers depend on the `Application/Ports/IPlayerClient` port and its application
 model, never on Protobuf or gRPC types. The adapter uses the generated typed client,
 maps its response, and applies the configurable `Grpc:Player:TimeoutSeconds` deadline.
-`RewardGrpcClient` follows it to ask Reward for a chest's loot (`Grpc:Rewards`,
-`Reward.Contracts` package).
+`RewardGrpcClient` follows it to ask Reward for a chest's loot and to take the potion
+a hero drinks (`Grpc:Rewards`, `Reward.Contracts` package).
 
 `Dungeon.Contracts` has an independent release line. A change outside
 `Dungeon.Contracts/` never releases the package. When a contract release is made,

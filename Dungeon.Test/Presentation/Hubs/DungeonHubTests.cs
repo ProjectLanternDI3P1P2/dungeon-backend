@@ -1,9 +1,11 @@
 using Dungeon.Application.Features.DungeonRunUseCase.AuthorizeDungeonRunAccess;
 using Dungeon.Application.Features.DungeonRunUseCase.ConfirmDungeonRunReservation;
+using Dungeon.Application.Features.DungeonRunUseCase.DrinkPotion;
 using Dungeon.Application.Features.DungeonRunUseCase.GetDungeonRunById;
 using Dungeon.Application.Features.DungeonRunUseCase.MoveHero;
 using Dungeon.Application.Features.DungeonRunUseCase.SpawnMob;
 using Dungeon.Application.Models;
+using Dungeon.Application.Ports;
 using Dungeon.Domain.Exceptions;
 using Dungeon.Domain.ValueObjects;
 using Dungeon.Presentation.Hubs;
@@ -372,6 +374,76 @@ public class DungeonHubTests
         // Assert
         VerifyCombatStarts(Times.Never());
         VerifySnapshotReads(Times.Once());
+    }
+
+    [Fact]
+    public async Task DrinkPotion_Accepted_SendsThePlayerOfTheConnectionAndBroadcasts()
+    {
+        // Arrange
+        const string userId = "keycloak-subject";
+        ConnectAs(userId);
+        await JoinAsync();
+        DrinkPotionRequest request = new(Guid.NewGuid(), DungeonId, Guid.NewGuid());
+        DrinkPotionCommand command = new(
+            DungeonId,
+            request.ItemInstanceId,
+            userId,
+            request.CommandId
+        );
+        _mediatorMock
+            .Setup(mediator => mediator.Send(command, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(true);
+
+        // Act
+        DungeonCommandResult result = await _hub.DrinkPotion(request);
+
+        // Assert
+        result.Accepted.Should().BeTrue();
+        result.Snapshot.Should().BeSameAs(_snapshot);
+        _groupMock.Verify(group => group.DungeonStateChanged(_snapshot), Times.Once);
+    }
+
+    [Fact]
+    public async Task DrinkPotion_WithoutJoiningTheRun_IsForbiddenAndNotApplied()
+    {
+        // Act
+        DungeonCommandResult result = await _hub.DrinkPotion(
+            new DrinkPotionRequest(Guid.NewGuid(), DungeonId, Guid.NewGuid())
+        );
+
+        // Assert
+        result.Error!.Code.Should().Be(DungeonCommandErrorCodes.Forbidden);
+        _mediatorMock.VerifyNoOtherCalls();
+    }
+
+    [Theory]
+    [InlineData(true, DungeonCommandErrorCodes.Unavailable)]
+    [InlineData(false, DungeonCommandErrorCodes.Refused)]
+    public async Task DrinkPotion_NotDrunk_ReturnsTheReasonAndBroadcastsNothing(
+        bool serviceDown,
+        string code
+    )
+    {
+        // Arrange
+        await JoinAsync();
+        Exception exception = serviceDown
+            ? new ServiceUnavailableException("Rewards")
+            : new PotionRefusedException("This item would have no effect now.");
+        _mediatorMock
+            .Setup(mediator =>
+                mediator.Send(It.IsAny<DrinkPotionCommand>(), It.IsAny<CancellationToken>())
+            )
+            .ThrowsAsync(exception);
+
+        // Act
+        DungeonCommandResult result = await _hub.DrinkPotion(
+            new DrinkPotionRequest(Guid.NewGuid(), DungeonId, Guid.NewGuid())
+        );
+
+        // Assert
+        result.Accepted.Should().BeFalse();
+        result.Error.Should().Be(new DungeonCommandError(code, exception.Message));
+        _groupMock.VerifyNoOtherCalls();
     }
 
     [Fact]

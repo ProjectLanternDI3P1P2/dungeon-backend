@@ -41,6 +41,10 @@ public interface IDungeonRunRepository
         int batchSize,
         CancellationToken cancellationToken
     );
+    /// Makes every other change to the run wait for the end of the current transaction. Call it
+    /// before reading the run, so that the read sees the changes it waited for.
+    /// </summary>
+    Task LockAsync(Guid runId, CancellationToken cancellationToken);
 
     /// <summary>
     /// Registers a command in the current transaction. Returns false for a replay of an
