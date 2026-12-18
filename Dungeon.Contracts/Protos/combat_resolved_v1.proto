@@ -10,6 +10,9 @@ import "google/protobuf/timestamp.proto";
 message CombatParticipant {
   string player_id = 1;
   string hero_id = 2;
+  // The hero ended the fight knocked out: it is a ghost from now on and earns nothing from it.
+  // Absent from older messages, which read as standing.
+  bool knocked_out = 3;
 }
 
 // dungeon.progression / dungeon.combat-resolved.v1
@@ -23,4 +26,7 @@ message CombatResolved {
   google.protobuf.Timestamp occurred_at = 7; // Combat end or legacy report acceptance.
   repeated CombatParticipant participants = 8; // Heroes reported by Combat, including knocked-out fighters.
   optional bool won = 9; // Required, even on defeat.
+  // Heroes the run started with, ghosts included (1 for a solo run). Rewards lowers the experience
+  // of every group run, whoever is still standing. 0 in older messages: use participants.
+  int32 party_size = 10;
 }
