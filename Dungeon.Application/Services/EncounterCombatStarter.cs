@@ -41,11 +41,17 @@ public sealed class EncounterCombatStarter(
             encounter.RoomId ?? 0,
             encounter.Trigger == EncounterTrigger.Boss,
             [
-                .. run.Participants.Select(participant => new CombatEncounterHero(
-                    participant.HeroId,
-                    participant.CurrentHp,
-                    participant.CurrentMana
-                )),
+                // Every living hero fights, wherever it stands; a ghost takes no part.
+                .. run
+                    .Participants.Where(participant => !participant.IsGhost)
+                    .Select(participant => new CombatEncounterHero(
+                        participant.HeroId,
+                        participant.CurrentHp,
+                        participant.CurrentMana,
+                        // A run from before the roster stored player ids has none: Combat refuses
+                        // the empty id and the encounter waits as failed, like any contract mismatch.
+                        participant.PlayerId ?? Guid.Empty
+                    )),
             ],
             [
                 .. (

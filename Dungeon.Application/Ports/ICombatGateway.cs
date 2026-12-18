@@ -24,7 +24,13 @@ public sealed record CombatEncounterRequest(
     IReadOnlyList<CombatEncounterMonster> Monsters
 );
 
-public sealed record CombatEncounterHero(Guid HeroId, int? CurrentHp, int? CurrentMana);
+/// <param name="PlayerId">Player who owns the hero; Combat lets only that player act with it.</param>
+public sealed record CombatEncounterHero(
+    Guid HeroId,
+    int? CurrentHp,
+    int? CurrentMana,
+    Guid PlayerId
+);
 
 public sealed record CombatEncounterMonster(Guid ElementId, bool IsBoss);
 
