@@ -41,6 +41,8 @@ public interface IDungeonRunRepository
         int batchSize,
         CancellationToken cancellationToken
     );
+
+    /// <summary>
     /// Makes every other change to the run wait for the end of the current transaction. Call it
     /// before reading the run, so that the read sees the changes it waited for.
     /// </summary>

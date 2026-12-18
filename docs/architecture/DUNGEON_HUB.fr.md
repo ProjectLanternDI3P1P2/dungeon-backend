@@ -134,7 +134,7 @@ Refus :
 | `validation` | 422 | `commandId` vide, direction inconnue, id manquant | Corriger la requête |
 | `notFound` | 404 | Run inconnu | Revenir au lobby |
 | `forbidden` | 403 | Joueur hors du roster du run, ou commande sur un run que la connexion n'a pas rejoint. Aucun état du run n'est renvoyé | Revenir au lobby, ou `JoinDungeon` d'abord |
-| `refused` | 409 | Règle de jeu : mur, eau, lave, grille fermée, pas vers un mob, run terminé, run d'une ancienne version du générateur, réservation expirée (personne n'a rejoint le run à temps) | Afficher, rien n'a changé ; réservation expirée : relancer la session depuis le lobby |
+| `refused` | 409 | Règle de jeu : mur, eau, lave, grille fermée, pas vers un mob, run terminé, run d'une ancienne version du générateur, potion sans effet ou absente du sac, réservation expirée (personne n'a rejoint le run à temps) | Afficher, rien n'a changé ; réservation expirée : relancer la session depuis le lobby |
 | `conflict` | 409 | Deux commandes simultanées sur le même run | `JoinDungeon` puis rejouer avec un **nouveau** `commandId` |
 | `unavailable` | 503 | Player ou Reward ne répond pas | Réessayer avec le **même** `commandId` |
 | `internal` | 500 | Erreur serveur | Réessayer plus tard |
