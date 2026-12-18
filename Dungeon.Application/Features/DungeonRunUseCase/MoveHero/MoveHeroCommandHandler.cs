@@ -4,6 +4,7 @@ using Dungeon.Domain.Entities;
 using Dungeon.Domain.Enums;
 using Dungeon.Domain.Mobs;
 using Dungeon.Domain.Repositories;
+using Dungeon.Domain.Services;
 using Dungeon.Domain.ValueObjects;
 using FluentValidation;
 using FluentValidation.Results;
@@ -15,7 +16,8 @@ public sealed class MoveHeroCommandHandler(
     IDungeonRunRepository dungeonRunRepository,
     IDungeonProvider dungeonProvider,
     MobRules mobRules,
-    EncounterRules encounterRules
+    EncounterRules encounterRules,
+    IClock clock
 ) : IRequestHandler<MoveHeroCommand, bool>
 {
     public async Task<bool> Handle(MoveHeroCommand request, CancellationToken cancellationToken)
@@ -47,11 +49,20 @@ public sealed class MoveHeroCommandHandler(
             cancellationToken
         );
 
+        GeneratedDungeon dungeon = dungeonProvider.Get(run);
+        DateTimeOffset now = clock.UtcNow;
+        // The gate countdown ran out before this step: the party goes down, and the step, meant
+        // for the floor above, is not played. The client sees the new floor and moves again.
+        if (run.ApplyGateDeadline(now, dungeon))
+        {
+            return true;
+        }
+
         // The walkability rule lives in the domain: walls, obstacles, the void and anything
         // outside the floor raise InvalidMoveException (409) and leave the run untouched.
         // Then the mobs of the floor take their turn.
         // In Combat mode a contact opens an encounter instead (started in Combat after commit).
-        run.MoveHero(direction, dungeonProvider.Get(run), mobRules, encounterRules);
+        run.MoveHero(direction, dungeon, mobRules, encounterRules, request.PlayerId, now);
         return true;
     }
 }

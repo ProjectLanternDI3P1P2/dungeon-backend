@@ -31,6 +31,7 @@ public sealed class OpenChestCommandHandler(
             cancellationToken
         );
         Guid? heroId = null;
+        Guid? callerPlayerId = null;
         if (run.HasRoster)
         {
             if (
@@ -47,11 +48,17 @@ public sealed class OpenChestCommandHandler(
             if (matches.Length != 1)
                 throw new NotRunParticipantException(run.Id);
             heroId = matches[0].HeroId;
+            callerPlayerId = playerId;
         }
 
         DateTimeOffset openedAt = clock.UtcNow;
 
-        bool opened = run.OpenChest(request.ElementId, dungeonProvider.Get(run), openedAt);
+        bool opened = run.OpenChest(
+            request.ElementId,
+            dungeonProvider.Get(run),
+            openedAt,
+            callerPlayerId
+        );
         int rewardFloor = run.CurrentFloor + 1;
         ChestLoot loot = await rewardClient.GenerateChestLootAsync(
             request.ElementId,
