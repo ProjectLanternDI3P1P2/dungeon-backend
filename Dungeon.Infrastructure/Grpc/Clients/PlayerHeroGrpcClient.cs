@@ -1,6 +1,7 @@
 extern alias PlayerContracts;
 using Dungeon.Application.Models;
 using Dungeon.Application.Ports;
+using Dungeon.Domain.ValueObjects;
 using Dungeon.Infrastructure.Grpc.Configuration;
 using Grpc.Core;
 using Microsoft.Extensions.Logging;
@@ -10,16 +11,17 @@ using PlayerContracts::Player.Contracts.V1;
 namespace Dungeon.Infrastructure.Grpc.Clients;
 
 /// <summary>
-/// gRPC adapter reading how a hero looks from Player (<c>PlayerHeroService</c>). It reads the
-/// same combatant snapshot as Combat, so that a hero has the same class and appearance in the
-/// dungeon and in a fight. Any failure is answered by null, never by an exception: an
-/// appearance is cosmetic, and a run must load even when Player cannot describe its heroes.
+/// gRPC adapter reading a hero from Player (<c>PlayerHeroService</c>). It reads the same
+/// combatant snapshot as Combat, so that a hero has the same class, appearance and maximums in
+/// the dungeon and in a fight. A failure to read the appearance is answered by null, never by
+/// an exception: it is cosmetic, and a run must load even when Player cannot describe its
+/// heroes. The maximums are never guessed: the same failure is an exception.
 /// </summary>
 public sealed class PlayerHeroGrpcClient(
     PlayerHeroService.PlayerHeroServiceClient client,
     IOptions<PlayerGrpcClientOptions> options,
     ILogger<PlayerHeroGrpcClient> logger
-) : IHeroAppearanceClient
+) : IHeroAppearanceClient, IHeroMaximumsClient
 {
     public async Task<HeroAppearance?> GetAppearanceAsync(
         Guid heroId,
@@ -29,13 +31,7 @@ public sealed class PlayerHeroGrpcClient(
         CombatantSnapshotReply reply;
         try
         {
-            reply = await client.GetCombatantSnapshotAsync(
-                new GetCombatantSnapshotRequest { HeroId = heroId.ToString() },
-                new CallOptions(
-                    deadline: DateTime.UtcNow.AddSeconds(options.Value.TimeoutSeconds),
-                    cancellationToken: cancellationToken
-                )
-            );
+            reply = await GetSnapshotAsync(heroId, cancellationToken);
         }
         // A cancelled request is not a Player failure: let it end the request.
         catch (RpcException exception) when (!cancellationToken.IsCancellationRequested)
@@ -68,13 +64,48 @@ public sealed class PlayerHeroGrpcClient(
         );
     }
 
+    public async Task<HeroMaximums> GetMaximumsAsync(
+        Guid heroId,
+        CancellationToken cancellationToken
+    )
+    {
+        CombatantSnapshotReply reply;
+        try
+        {
+            reply = await GetSnapshotAsync(heroId, cancellationToken);
+        }
+        catch (RpcException exception) when (!cancellationToken.IsCancellationRequested)
+        {
+            throw new ServiceUnavailableException("Player", exception);
+        }
+
+        // A hero without mana is valid, a hero without health is not.
+        return reply is { MaxHp: > 0, MaxMana: >= 0 } && IsAbout(reply, heroId)
+            ? new HeroMaximums(reply.MaxHp, reply.MaxMana)
+            : throw new ServiceUnavailableException("Player");
+    }
+
+    private async Task<CombatantSnapshotReply> GetSnapshotAsync(
+        Guid heroId,
+        CancellationToken cancellationToken
+    ) =>
+        await client.GetCombatantSnapshotAsync(
+            new GetCombatantSnapshotRequest { HeroId = heroId.ToString() },
+            new CallOptions(
+                deadline: DateTime.UtcNow.AddSeconds(options.Value.TimeoutSeconds),
+                cancellationToken: cancellationToken
+            )
+        );
+
+    private static bool IsAbout(CombatantSnapshotReply reply, Guid heroId) =>
+        Guid.TryParse(reply.HeroId, out Guid repliedHeroId) && repliedHeroId == heroId;
+
     /// <summary>
     /// Only what Dungeon needs to pass the codes on: the reply is about this hero and names a
     /// class, a skin and a hair style. Whether a code exists in the catalogue is Player's rule.
     /// </summary>
     private static bool IsUsable(CombatantSnapshotReply reply, Guid heroId) =>
-        Guid.TryParse(reply.HeroId, out Guid repliedHeroId)
-        && repliedHeroId == heroId
+        IsAbout(reply, heroId)
         && !string.IsNullOrWhiteSpace(reply.ClassCode)
         && reply.Appearance is { SkinTone: > 0 } appearance
         && !string.IsNullOrWhiteSpace(appearance.HairStyle);
