@@ -40,6 +40,13 @@ public interface IDungeonRunRepository
         CancellationToken cancellationToken
     );
 
+    /// <summary>Active runs whose gate countdown is over at <paramref name="now"/>, oldest deadline first.</summary>
+    Task<IReadOnlyList<Guid>> ListGateDueAsync(
+        DateTimeOffset now,
+        int limit,
+        CancellationToken cancellationToken
+    );
+
     Task AddAsync(DungeonRun dungeonRun, CancellationToken cancellationToken);
 
     void AddOutboxMessage(OutboxMessage message);

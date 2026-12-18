@@ -18,6 +18,19 @@ public sealed class DungeonRunRepository(DungeonDbContext dbContext) : IDungeonR
             .SingleOrDefaultAsync(run => run.Id == runId, cancellationToken);
     }
 
+    public async Task<IReadOnlyList<Guid>> ListGateDueAsync(
+        DateTimeOffset now,
+        int limit,
+        CancellationToken cancellationToken
+    ) =>
+        await dbContext
+            .DungeonRuns.AsNoTracking()
+            .Where(run => run.GateDeadline <= now && run.Status == DungeonRunStatus.Active)
+            .OrderBy(run => run.GateDeadline)
+            .Take(limit)
+            .Select(run => run.Id)
+            .ToListAsync(cancellationToken);
+
     public async Task<DungeonRun?> FindLatestBySeedAsync(
         Seed seed,
         CancellationToken cancellationToken

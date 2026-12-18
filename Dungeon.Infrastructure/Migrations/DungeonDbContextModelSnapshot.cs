@@ -62,6 +62,9 @@ namespace Dungeon.Infrastructure.Migrations
                     b.Property<Guid>("GameSessionId")
                         .HasColumnType("uuid");
 
+                    b.Property<DateTimeOffset?>("GateDeadline")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<int>("GeneratorVersion")
                         .HasColumnType("integer");
 
@@ -120,6 +123,9 @@ namespace Dungeon.Infrastructure.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("GameSessionId");
+
+                    b.HasIndex("GateDeadline")
+                        .HasFilter("\"GateDeadline\" IS NOT NULL");
 
                     b.HasIndex("Seed");
 
@@ -361,6 +367,9 @@ namespace Dungeon.Infrastructure.Migrations
                             b1.Property<Guid>("HeroId")
                                 .HasColumnType("uuid");
 
+                            b1.Property<bool>("AtGate")
+                                .HasColumnType("boolean");
+
                             b1.Property<int?>("CurrentHp")
                                 .HasColumnType("integer");
 
@@ -369,6 +378,12 @@ namespace Dungeon.Infrastructure.Migrations
 
                             b1.Property<Guid?>("PlayerId")
                                 .HasColumnType("uuid");
+
+                            b1.Property<int>("X")
+                                .HasColumnType("integer");
+
+                            b1.Property<int>("Y")
+                                .HasColumnType("integer");
 
                             b1.HasKey("DungeonRunId", "HeroId");
 
