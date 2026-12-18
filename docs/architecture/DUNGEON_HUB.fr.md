@@ -53,7 +53,7 @@ d'erreur métier : un refus est une réponse `accepted: false`.
 | Méthode | Paramètre | Effet |
 | --- | --- | --- |
 | `JoinDungeon` | `{ dungeonId }` | Résout l'identité authentifiée et vérifie que le joueur est dans le roster, puis rejoint le groupe `dungeon:{dungeonId}` et renvoie le snapshot courant. Refusé (`forbidden`, sans snapshot) si l'identité est inconnue ou hors du roster. Rappeler pour se resynchroniser (après reconnexion, conflit, etc.). Obligatoire avant toute commande : une connexion n'envoie des commandes qu'aux runs qu'elle a rejoints. |
-| `MoveHero` | `{ commandId, dungeonId, direction }` | Une tuile, un tour, puis le tour des mobs. `direction` : `north`, `east`, `south`, `west`. Entrer dans la grille ouverte de la salle du boss fait descendre à l'étage suivant. |
+| `MoveHero` | `{ commandId, dungeonId, direction }` | Déplace **le héros du joueur connecté**, d'une tuile (`north`, `east`, `south`, `west`), puis les mobs jouent. Chaque joueur déplace le sien, où il veut : voir « Déplacement par héros ». Entrer dans la grille ouverte de la salle du boss place le héros dans la porte (voir « La porte »). |
 | `RetryEncounter` | `{ commandId, dungeonId }` | Redemande à Combat le combat d'une rencontre `pending` ou `failed`, avec la **même** clé d'idempotence (jamais un second combat). `JoinDungeon` relance aussi une rencontre en attente. |
 | `SpawnMob` | `{ commandId, dungeonId, kind, x, y }` | **Debug.** Pose un mob (`zombie`, `mage`, `goblin`, `bat`) sur une case libre de la salle. Refusé (`refused`) hors de l'environnement `Development`, puis hors du bac à sable : en `Development` seulement, la seed réservée `0000000SANDBX` génère deux salles nues reliées par un couloir, sans élément ; ailleurs, c'est une seed ordinaire. Les mobs ne jouent pas au spawn mais au prochain déplacement du héros. |
 | `SpawnMob` | `{ commandId, dungeonId, kind, x, y }` | **Debug.** Pose un mob (`zombie`, `mage`, `goblin`, `bat`) sur une case de sol libre d'une salle. Refusé (`refused`) hors de l'environnement `Development`, puis hors du bac à sable : en `Development` seulement, la seed réservée `0000000SANDBX` génère, sur chaque étage, deux salles nues (le départ au sud, une salle vide au nord) puis les cinq salles easter egg, en colonne et reliées par des couloirs droits, sans ennemi ni boss ; ailleurs, c'est une seed ordinaire. Les mobs ne jouent pas au spawn mais au prochain déplacement du héros. |
@@ -146,6 +146,7 @@ Même forme que `GET /api/v1/dungeon-runs/{runId}` :
   "floorCount": 4,
   "currentFloor": 0,
   "hero": { "x": 12, "y": 8 },
+  "gateDeadline": null,
   "turn": 1,
   "floorBossDefeated": false,
   "currentRoomId": 3,
@@ -178,6 +179,45 @@ chaque nouvel étage.
 Le client reconstruit son brouillard en rejouant sa règle de révélation sur
 chaque tuile visitée.
 
+### Déplacement par héros (ADR-GLOB-013)
+
+Chaque héros a sa propre place : `heroes[].x` et `heroes[].y`, sur l'étage courant (qui est le même
+pour tous). Le champ `hero` reste, pour un client qui ne connaît qu'un héros : la place du premier
+héros encore debout.
+
+- **Qui bouge qui.** `MoveHero` déplace uniquement le héros du joueur que le hub a identifié au
+  `JoinDungeon`. Un héros ne peut pas bouger celui d'un autre.
+- **Temps réel léger.** Pas de tour global : chaque pas accepté d'un héros fait jouer les mobs une
+  fois. Les commandes d'un run sont sérialisées (jeton `turn`) ; une commande simultanée peut
+  répondre `conflict` : se resynchroniser par `JoinDungeon` puis renvoyer une **nouvelle** commande.
+  Aucune cadence minimale entre deux pas n'est imposée pour l'instant.
+- **Cases partagées.** Deux héros peuvent se tenir sur la même tuile : personne ne bloque un couloir.
+- **Mobs.** Un mob poursuit le héros vivant le plus proche (distance à pied). Un contact avec
+  n'importe quel héros vivant ouvre **un seul** combat avec **tous** les héros vivants du run, où
+  qu'ils soient ; le héros qui a provoqué le contact reste sur sa case. Pendant un combat aucun héros
+  vivant ne bouge (`inCombat`).
+- **Brouillard partagé.** `visitedTiles` et `discoveredRoomIds` sont ceux du groupe, alimentés par
+  tous les héros.
+- **Fantômes.** Un héros à 0 point de vie (`ghost: true`) ne ressuscite pas. Il marche encore, même
+  pendant un combat, mais traverse les mobs sans les réveiller, n'ouvre aucun coffre
+  (`refused`), n'entre pas dans la porte, n'est pas poursuivi et ne combat plus.
+
+### La porte
+
+Marcher dans la porte ouverte d'un étage (boss vaincu) y **retient** le héros (`atGate: true`, il ne
+bouge plus). Le premier héros qui y entre lance un compte à rebours de **10 secondes**
+(`gateDeadline`, UTC) ; les autres vivants ont ce temps pour la rejoindre.
+
+- Si tous les héros vivants sont dans la porte avant l'échéance, l'étage change aussitôt.
+- Sinon, à l'échéance, **tous** les héros descendent à l'entrée de l'étage suivant : ceux qui n'ont
+  pas rejoint la porte, les fantômes et les absents compris. Le client fait un fondu puis remplace
+  son état.
+- Un run qui n'a qu'un héros vivant descend tout de suite, comme avant.
+- L'échéance est stockée avec le run et jouée par un minuteur serveur
+  (`GateTimerWorker`, sur chaque instance, une fois par seconde) : un joueur qui n'arrive jamais ne
+  bloque personne. Une commande reçue après l'échéance fait descendre le groupe au lieu de jouer son
+  pas, qui visait l'étage du dessus.
+
 ### Rencontre (combat)
 
 Champs additifs du snapshot :
@@ -187,7 +227,10 @@ Champs additifs du snapshot :
   "id": "0192…", "status": "active", "trigger": "collision",
   "combatId": "…", "mobIds": ["…", "…"], "bossId": null, "outcome": null
 },
-"heroes": [{ "heroId": "…", "currentHp": 68, "currentMana": 21 }],
+"heroes": [{
+  "heroId": "…", "currentHp": 68, "currentMana": 21,
+  "playerId": "…", "x": 12, "y": 8, "ghost": false, "atGate": false
+}],
 "combatEnabled": true
 ```
 
@@ -207,7 +250,7 @@ les mobs engagés. `combatEnabled` : un contact ouvre un vrai combat (mode
 | Player | Démarrer le run d'une `GameSession` → `runId` à transmettre au client | gRPC `DungeonRunService/CreateDungeonRun` ([Dungeon.Contracts](../../Dungeon.Contracts/README.md)) |
 | Dungeon → Player | Lire la classe et l'apparence d'un héros du run, comme Combat | gRPC `PlayerHeroService/GetCombatantSnapshot` (`Player.Contracts` ≥ 6.0.0) |
 | Combat | Issue d'un combat ouvert par Dungeon (`won` / `lost` / `fled`, PV/mana, mobs vaincus) | gRPC `DungeonCombatService/ReportCombatResult`, idempotent. Diffuse `DungeonStateChanged` aux joueurs. En mode `Stub`, le boss reste vaincu par le REST provisoire `POST /api/v1/dungeon-runs/{runId}/boss-defeats` (refusé en mode `Combat`). |
-| Dungeon → Combat | Ouvrir le combat d'une rencontre (pack 1..N ou boss) | gRPC `CombatService/CreateCombat`, clé = id de la rencontre, appelé après le commit. |
+| Dungeon → Combat | Ouvrir le combat d'une rencontre (pack 1..N ou boss) | gRPC `CombatService/CreateCombat`, clé = id de la rencontre, appelé après le commit. Chaque héros part avec le `player_id` de son propriétaire : Combat n'autorise que ce joueur à agir avec lui. Un run sans joueur (avant le roster, ou bac à sable REST) envoie un identifiant vide que Combat refuse : la rencontre reste `failed`. |
 
 Séquence solo :
 
