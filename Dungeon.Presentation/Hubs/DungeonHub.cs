@@ -3,7 +3,9 @@ using Dungeon.Application.Features.DungeonRunUseCase.AuthorizeDungeonRunAccess;
 using Dungeon.Application.Features.DungeonRunUseCase.DrinkPotion;
 using Dungeon.Application.Features.DungeonRunUseCase.GetDungeonRunById;
 using Dungeon.Application.Features.DungeonRunUseCase.MoveHero;
+using Dungeon.Application.Features.DungeonRunUseCase.OpenChest;
 using Dungeon.Application.Features.DungeonRunUseCase.SpawnMob;
+using Dungeon.Application.Models;
 using Dungeon.Application.Ports;
 using Dungeon.Application.Services;
 using Dungeon.Domain.Exceptions;
@@ -32,7 +34,8 @@ public sealed class DungeonHub(
     IEncounterCombatStarter encounterStarter,
     IHostEnvironment environment,
     IOptions<DungeonHubOptions> options,
-    ILogger logger
+    ILogger logger,
+    IRunPresenceTracker presence
 ) : Hub<IDungeonClient>
 {
     public const string Route = "/hubs/dungeons";
@@ -40,13 +43,22 @@ public sealed class DungeonHub(
     /// <summary>Set by the API Gateway from the Keycloak token (ADR-GLOB-004).</summary>
     public const string UserIdHeader = "X-User-Id";
 
-    /// <summary>The runs this connection joined, in <see cref="HubCallerContext.Items"/>.</summary>
+    /// <summary>Forwarded by the API Gateway, or generated for the connection (ADR-GLOB-009).</summary>
+    public const string CorrelationIdHeader = "X-Correlation-Id";
+
+    /// <summary>The runs this connection joined and their game session, in <see cref="HubCallerContext.Items"/>.</summary>
     private const string JoinedRunsKey = "dungeon-hub:joined-runs";
+
+    private const string CorrelationIdKey = "dungeon-hub:correlation-id";
 
     public static string GroupName(Guid dungeonId) => $"dungeon:{dungeonId}";
 
     public override Task OnConnectedAsync()
     {
+        using IDisposable correlationScope = LogContext.PushProperty(
+            "CorrelationId",
+            CorrelationId
+        );
         logger.Information(
             "Connection {ConnectionId} of user {UserId} opened on the Dungeon Hub.",
             Context.ConnectionId,
@@ -55,9 +67,30 @@ public sealed class DungeonHub(
         return base.OnConnectedAsync();
     }
 
+    /// <summary>
+    /// The member leaves every run this connection joined: the party sees them disconnected,
+    /// then absent after the grace delay. The run goes on, nothing waits for them.
+    /// </summary>
+    public override async Task OnDisconnectedAsync(Exception? exception)
+    {
+        foreach ((Guid dungeonId, JoinedRun joined) in JoinedRuns)
+        {
+            if (joined.PlayerId is Guid playerId)
+            {
+                await presence.DisconnectAsync(dungeonId, playerId, Context.ConnectionId);
+            }
+        }
+
+        await base.OnDisconnectedAsync(exception);
+    }
+
     public async Task<DungeonCommandResult> JoinDungeon(JoinDungeonRequest request)
     {
         string? userId = GetUserId();
+        using IDisposable correlationScope = LogContext.PushProperty(
+            "CorrelationId",
+            CorrelationId
+        );
         using IDisposable dungeonScope = LogContext.PushProperty("DungeonId", request.DungeonId);
         using IDisposable userScope = LogContext.PushProperty("UserId", userId);
         logger.Information(
@@ -70,7 +103,8 @@ public sealed class DungeonHub(
         return await RefuseOnErrorAsync(commandId: null, async () =>
         {
             // Before any state is read: a refused player learns nothing about the run.
-            await mediator.Send(
+            // The player is resolved here once (Player), then kept for the connection.
+            Guid? playerId = await mediator.Send(
                 new AuthorizeDungeonRunAccessQuery(
                     request.DungeonId,
                     userId,
@@ -78,6 +112,15 @@ public sealed class DungeonHub(
                 ),
                 Context.ConnectionAborted
             );
+            // Before the snapshot, so that it already shows this member connected.
+            string before = playerId is Guid member
+                ? await presence.ConnectAsync(
+                    request.DungeonId,
+                    member,
+                    Context.ConnectionId,
+                    Context.ConnectionAborted
+                )
+                : PartyPresence.Connected;
             // A fight left pending or failed (Combat was down) is asked again on reconnect.
             (GetDungeonRunByIdResult snapshot, _) = await ReadSnapshotStartingPendingFightAsync(
                 request.DungeonId
@@ -89,8 +132,23 @@ public sealed class DungeonHub(
                 GroupName(request.DungeonId),
                 Context.ConnectionAborted
             );
-            JoinedRuns.Add(request.DungeonId);
-            return DungeonCommandResult.Accept(null, snapshot);
+            // Remembered so that every command log of the run carries its game session.
+            JoinedRuns[request.DungeonId] = new JoinedRun(snapshot.GameSessionId, playerId);
+            if (before != PartyPresence.Connected)
+            {
+                // The others see the member arrive or come back.
+                await Clients
+                    .OthersInGroup(GroupName(request.DungeonId))
+                    .DungeonStateChanged(snapshot);
+            }
+
+            return DungeonCommandResult.Accept(null, snapshot) with
+            {
+                Notice =
+                    before == PartyPresence.Absent
+                        ? "You were away longer than the reconnection delay: the party went on without you. Here is where it stands now."
+                        : null,
+            };
         });
     }
 
@@ -103,10 +161,11 @@ public sealed class DungeonHub(
             request.Direction
         );
 
-        return ExecuteAsync(
-            request.CommandId,
-            request.DungeonId,
-            new MoveHeroCommand(request.DungeonId, request.Direction, request.CommandId)
+        return ExecuteAsync(request.CommandId, request.DungeonId, cancellationToken =>
+            mediator.Send(
+                new MoveHeroCommand(request.DungeonId, request.Direction, request.CommandId),
+                cancellationToken
+            )
         );
     }
 
@@ -120,14 +179,15 @@ public sealed class DungeonHub(
             request.DungeonId
         );
 
-        return ExecuteAsync(
-            request.CommandId,
-            request.DungeonId,
-            new DrinkPotionCommand(
-                request.DungeonId,
-                request.ItemInstanceId,
-                GetUserId(),
-                request.CommandId
+        return ExecuteAsync(request.CommandId, request.DungeonId, cancellationToken =>
+            mediator.Send(
+                new DrinkPotionCommand(
+                    request.DungeonId,
+                    request.ItemInstanceId,
+                    GetUserId(),
+                    request.CommandId
+                ),
+                cancellationToken
             )
         );
     }
@@ -145,6 +205,41 @@ public sealed class DungeonHub(
         );
 
         return ExecuteAsync(request.CommandId, request.DungeonId, null);
+    }
+
+    /// <summary>
+    /// Opens a chest of the current floor for the whole party: once per chest and run, even when
+    /// two members open it at the same time. The opener gets the loot in the answer, every member
+    /// the new state.
+    /// </summary>
+    public async Task<DungeonCommandResult> OpenChest(OpenChestRequest request)
+    {
+        logger.Information(
+            "Command {CommandId}: open chest {ElementId} of dungeon run {DungeonId}.",
+            request.CommandId,
+            request.ElementId,
+            request.DungeonId
+        );
+
+        ChestLoot? loot = null;
+        DungeonCommandResult result = await ExecuteAsync(
+            request.CommandId,
+            request.DungeonId,
+            async cancellationToken =>
+            {
+                loot = await mediator.Send(
+                    new OpenChestCommand(
+                        request.DungeonId,
+                        request.ElementId,
+                        request.CommandId,
+                        GetUserId()
+                    ),
+                    cancellationToken
+                );
+                return true;
+            }
+        );
+        return result.Accepted ? result with { Loot = loot } : result;
     }
 
     /// <summary>
@@ -172,24 +267,27 @@ public sealed class DungeonHub(
             request.DungeonId
         );
 
-        return ExecuteAsync(
-            request.CommandId,
-            request.DungeonId,
-            new SpawnMobCommand(
-                request.DungeonId,
-                request.Kind,
-                request.X,
-                request.Y,
-                request.CommandId
+        return ExecuteAsync(request.CommandId, request.DungeonId, cancellationToken =>
+            mediator.Send(
+                new SpawnMobCommand(
+                    request.DungeonId,
+                    request.Kind,
+                    request.X,
+                    request.Y,
+                    request.CommandId
+                ),
+                cancellationToken
             )
         );
     }
 
-    /// <param name="command">Null: only (re)start the pending encounter.</param>
+    /// <param name="command">
+    /// Sends the command, true when it changed the run. Null: only (re)start the pending encounter.
+    /// </param>
     private async Task<DungeonCommandResult> ExecuteAsync(
         Guid commandId,
         Guid dungeonId,
-        ICommand<bool>? command
+        Func<CancellationToken, Task<bool>>? command
     )
     {
         if (commandId == Guid.Empty)
@@ -201,13 +299,19 @@ public sealed class DungeonHub(
             );
         }
 
+        using IDisposable correlationScope = LogContext.PushProperty(
+            "CorrelationId",
+            CorrelationId
+        );
+        // The command of the player is the cause of everything this call changes or sends.
+        using IDisposable causationScope = LogContext.PushProperty("CausationId", commandId);
         using IDisposable commandScope = LogContext.PushProperty("CommandId", commandId);
         using IDisposable dungeonScope = LogContext.PushProperty("DungeonId", dungeonId);
         using IDisposable userScope = LogContext.PushProperty("UserId", GetUserId());
 
         // Joining authorized the connection for this run only: a command naming another run,
         // even one the player belongs to, is refused before it reaches the run.
-        if (!JoinedRuns.Contains(dungeonId))
+        if (!JoinedRuns.TryGetValue(dungeonId, out JoinedRun? joinedRun))
         {
             logger.Warning(
                 "Hub command {CommandId} refused: connection {ConnectionId} has not joined dungeon run {DungeonId}.",
@@ -222,10 +326,14 @@ public sealed class DungeonHub(
             );
         }
 
+        using IDisposable sessionScope = LogContext.PushProperty(
+            "GameSessionId",
+            joinedRun.GameSessionId
+        );
+
         return await RefuseOnErrorAsync(commandId, async () =>
         {
-            bool shouldBroadcast =
-                command is null || await mediator.Send(command, Context.ConnectionAborted);
+            bool shouldBroadcast = command is null || await command(Context.ConnectionAborted);
 
             // Combat still runs after commit. A replay can recover an encounter whose
             // original request was interrupted between commit and the call to Combat.
@@ -329,6 +437,19 @@ public sealed class DungeonHub(
                 exception.Message
             );
         }
+        catch (RewardsUnavailableException exception)
+        {
+            logger.Warning(
+                exception,
+                "Hub command {CommandId}: Rewards is unavailable.",
+                commandId
+            );
+            return DungeonCommandResult.Refuse(
+                commandId,
+                DungeonCommandErrorCodes.Unavailable,
+                "Rewards did not answer: the chest stays closed. Retry with the same commandId."
+            );
+        }
         catch (DbUpdateConcurrencyException exception)
         {
             logger.Warning(exception, "Concurrent update on hub command {CommandId}.", commandId);
@@ -368,19 +489,50 @@ public sealed class DungeonHub(
         return string.IsNullOrWhiteSpace(userId) ? null : userId;
     }
 
-    private HashSet<Guid> JoinedRuns
+    /// <summary>
+    /// The correlation id of the connection: the <c>X-Correlation-Id</c> the Gateway forwarded
+    /// on the connection request, or one generated once for the connection.
+    /// </summary>
+    private string CorrelationId
+    {
+        get
+        {
+            if (
+                Context.Items.TryGetValue(CorrelationIdKey, out object? value) && value is string id
+            )
+            {
+                return id;
+            }
+
+            string? header = Context.GetHttpContext()?.Request.Headers[CorrelationIdHeader];
+            string correlationId = string.IsNullOrWhiteSpace(header)
+                ? Guid.NewGuid().ToString()
+                : header;
+            Context.Items[CorrelationIdKey] = correlationId;
+            return correlationId;
+        }
+    }
+
+    /// <summary>
+    /// A run the connection joined: its game session for the logs, and the player Player
+    /// resolved from <c>X-User-Id</c> (null for a run without a party).
+    /// </summary>
+    private sealed record JoinedRun(Guid GameSessionId, Guid? PlayerId);
+
+    /// <summary>The runs the connection joined, by run.</summary>
+    private Dictionary<Guid, JoinedRun> JoinedRuns
     {
         get
         {
             if (
                 Context.Items.TryGetValue(JoinedRunsKey, out object? value)
-                && value is HashSet<Guid> runs
+                && value is Dictionary<Guid, JoinedRun> runs
             )
             {
                 return runs;
             }
 
-            HashSet<Guid> joined = [];
+            Dictionary<Guid, JoinedRun> joined = [];
             Context.Items[JoinedRunsKey] = joined;
             return joined;
         }

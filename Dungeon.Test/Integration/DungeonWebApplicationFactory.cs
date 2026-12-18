@@ -3,6 +3,7 @@ using Dungeon.Infrastructure.Persistence;
 using Dungeon.Test.TestSupport;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -11,6 +12,7 @@ using Microsoft.Extensions.Options;
 
 namespace Dungeon.Test.Integration;
 
+/// <param name="configureServices">Replaces services after the application registered them (fakes).</param>
 public sealed class DungeonWebApplicationFactory(
     string connectionString,
     Action<IServiceCollection>? configureServices = null
@@ -46,7 +48,13 @@ public sealed class DungeonWebApplicationFactory(
             services.AddSingleton<IHeroAppearanceClient>(provider =>
                 provider.GetRequiredService<FakeHeroAppearanceClient>()
             );
-            configureServices?.Invoke(services);
+            // A test player connects with its player id as X-User-Id.
+            services.RemoveAll<IPlayerIdentityClient>();
+            services.AddSingleton<IPlayerIdentityClient, PlayerIdAsUserIdIdentityClient>();
         });
+        if (configureServices is not null)
+        {
+            builder.ConfigureTestServices(configureServices);
+        }
     }
 }

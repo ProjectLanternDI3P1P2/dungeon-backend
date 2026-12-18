@@ -130,7 +130,7 @@ public sealed class DungeonRunController(
 
         string? subject = Request.Headers[DungeonHub.UserIdHeader].ToString().Trim();
         var loot = await mediator.Send(
-            new OpenChestCommand(runId, elementId, subject),
+            new OpenChestCommand(runId, elementId, ExternalUserId: subject),
             cancellationToken
         );
         var run = await mediator.Send(new GetDungeonRunByIdQuery(runId), cancellationToken);

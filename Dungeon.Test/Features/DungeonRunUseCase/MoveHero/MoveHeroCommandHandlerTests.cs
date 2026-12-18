@@ -40,7 +40,8 @@ public class MoveHeroCommandHandlerTests
             _dungeonRunRepositoryMock.Object,
             new GeneratingDungeonProvider(),
             MobRules.Default,
-            Dungeon.Domain.ValueObjects.EncounterRules.Stub
+            Dungeon.Domain.ValueObjects.EncounterRules.Stub,
+            Serilog.Core.Logger.None
         );
     }
 
@@ -57,7 +58,8 @@ public class MoveHeroCommandHandlerTests
             _dungeonRunRepositoryMock.Object,
             new GeneratingDungeonProvider(),
             everyoneHunts,
-            Dungeon.Domain.ValueObjects.EncounterRules.Stub
+            Dungeon.Domain.ValueObjects.EncounterRules.Stub,
+            Serilog.Core.Logger.None
         );
         Position centre = WalkToTheCentreOfTheStartRoom();
 

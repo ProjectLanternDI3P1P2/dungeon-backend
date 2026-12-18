@@ -1,3 +1,4 @@
+using Dungeon.Application.Ports;
 using Dungeon.Domain.Exceptions;
 using FluentValidation;
 using Microsoft.AspNetCore.Mvc;
@@ -52,6 +53,19 @@ public sealed class ExceptionHandlingMiddleware(ILogger logger, IHostEnvironment
                 context,
                 new ProblemDetails { Title = "Operation refused", Detail = exception.Message },
                 StatusCodes.Status409Conflict
+            );
+        }
+        catch (RewardsUnavailableException exception)
+        {
+            logger.Warning(exception, "Rewards is unavailable");
+            await WriteProblemAsync(
+                context,
+                new ProblemDetails
+                {
+                    Title = "Rewards unavailable",
+                    Detail = "The chest stays closed. Try again in a moment.",
+                },
+                StatusCodes.Status503ServiceUnavailable
             );
         }
         catch (DbUpdateConcurrencyException exception)
