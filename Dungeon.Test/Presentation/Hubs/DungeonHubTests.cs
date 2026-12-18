@@ -145,6 +145,34 @@ public class DungeonHubTests
     }
 
     [Fact]
+    public async Task MoveHero_ActsForThePlayerWhoJoinedNotForAnotherOne()
+    {
+        // Arrange: the connection joined as a player of the party.
+        Guid player = Guid.NewGuid();
+        _mediatorMock
+            .Setup(mediator =>
+                mediator.Send(
+                    It.IsAny<Dungeon.Application.Features.DungeonRunUseCase.AuthorizeDungeonRunAccess.AuthorizeDungeonRunAccessQuery>(),
+                    It.IsAny<CancellationToken>()
+                )
+            )
+            .ReturnsAsync((Guid?)player);
+        await JoinAsync();
+
+        // Act
+        MoveHeroRequest request = Move(Guid.NewGuid());
+        await _hub.MoveHero(request);
+
+        // Assert
+        _mediatorMock.Verify(mediator =>
+            mediator.Send(
+                new MoveHeroCommand(DungeonId, "east", request.CommandId, player),
+                It.IsAny<CancellationToken>()
+            )
+        );
+    }
+
+    [Fact]
     public async Task MoveHero_Replayed_ReturnsCurrentSnapshotWithoutBroadcasting()
     {
         // Arrange

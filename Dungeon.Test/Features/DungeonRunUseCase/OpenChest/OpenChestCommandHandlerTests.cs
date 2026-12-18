@@ -223,7 +223,8 @@ public sealed class OpenChestCommandHandlerTests
         Guid hero = Guid.NewGuid();
         Guid leaderHero = Guid.NewGuid();
         var party = PartyRun(player, hero, leaderHero);
-        WalkTo(_chest.Position, party);
+        // Each hero walks for itself: it is the second player's own hero that must stand by the chest.
+        WalkTo(_chest.Position, party, player);
         _identity
             .Setup(x => x.ResolvePlayerIdAsync("second", It.IsAny<CancellationToken>()))
             .ReturnsAsync(player);
@@ -283,13 +284,17 @@ public sealed class OpenChestCommandHandlerTests
         return party;
     }
 
-    private void WalkTo(Position target, DungeonRun? party = null)
+    /// <param name="player">The player whose hero walks; omitted: the first hero.</param>
+    private void WalkTo(Position target, DungeonRun? party = null, Guid? player = null)
     {
         var run = party ?? _run;
         DungeonFloor floor = _dungeon.Floors[run.CurrentFloor];
-        foreach (Direction direction in DungeonTestData.FindPath(floor, run.HeroPosition, target)!)
+        Position from = player is { } id
+            ? run.Participants.Single(member => member.PlayerId == id).Position
+            : run.HeroPosition;
+        foreach (Direction direction in DungeonTestData.FindPath(floor, from, target)!)
         {
-            run.MoveHero(direction, _dungeon, MobRules.Default);
+            run.MoveHero(direction, _dungeon, MobRules.Default, playerId: player);
         }
     }
 }

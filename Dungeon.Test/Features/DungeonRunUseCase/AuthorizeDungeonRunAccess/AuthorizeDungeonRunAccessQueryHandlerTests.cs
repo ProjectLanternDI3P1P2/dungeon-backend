@@ -46,6 +46,21 @@ public class AuthorizeDungeonRunAccessQueryHandlerTests
     }
 
     [Fact]
+    public async Task Handle_PlayerOfTheParty_GetsTheirPlayerIdBack()
+    {
+        DungeonRun run = StoreRun([new PartyMember(Member, Guid.NewGuid())]);
+        _identity
+            .Setup(client =>
+                client.ResolvePlayerIdAsync(MemberSubject, It.IsAny<CancellationToken>())
+            )
+            .ReturnsAsync(Member);
+
+        Guid? player = await Authorize(run.Id, MemberSubject, allowRunsWithoutRoster: false);
+
+        player.Should().Be(Member);
+    }
+
+    [Fact]
     public async Task Handle_PlayerOutsideTheLockedParty_IsRefused()
     {
         // Arrange (AC-2.4, AC-2.5): a valid identity, but not one of the party.
@@ -123,7 +138,11 @@ public class AuthorizeDungeonRunAccessQueryHandlerTests
         await act.Should().ThrowAsync<KeyNotFoundException>();
     }
 
-    private Task Authorize(Guid runId, string? externalUserId, bool allowRunsWithoutRoster) =>
+    private Task<Guid?> Authorize(
+        Guid runId,
+        string? externalUserId,
+        bool allowRunsWithoutRoster
+    ) =>
         _handler.Handle(
             new AuthorizeDungeonRunAccessQuery(runId, externalUserId, allowRunsWithoutRoster),
             TestContext.Current.CancellationToken

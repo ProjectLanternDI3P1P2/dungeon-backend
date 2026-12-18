@@ -40,7 +40,10 @@ public class MoveHeroCommandHandlerTests
             _dungeonRunRepositoryMock.Object,
             new GeneratingDungeonProvider(),
             MobRules.Default,
-            Dungeon.Domain.ValueObjects.EncounterRules.Stub
+            Dungeon.Domain.ValueObjects.EncounterRules.Stub,
+            Mock.Of<Dungeon.Domain.Services.IClock>(clock =>
+                clock.UtcNow == DateTimeOffset.UnixEpoch
+            )
         );
     }
 
@@ -57,7 +60,10 @@ public class MoveHeroCommandHandlerTests
             _dungeonRunRepositoryMock.Object,
             new GeneratingDungeonProvider(),
             everyoneHunts,
-            Dungeon.Domain.ValueObjects.EncounterRules.Stub
+            Dungeon.Domain.ValueObjects.EncounterRules.Stub,
+            Mock.Of<Dungeon.Domain.Services.IClock>(clock =>
+                clock.UtcNow == DateTimeOffset.UnixEpoch
+            )
         );
         Position centre = WalkToTheCentreOfTheStartRoom();
 
@@ -206,5 +212,45 @@ public class MoveHeroCommandHandlerTests
         {
             _run.MoveHero(direction, _dungeon, MobRules.Default);
         }
+    }
+
+    [Fact]
+    public async Task Handle_MovesTheHeroOfThePlayerWhoSentIt()
+    {
+        var first = new PartyMember(Guid.NewGuid(), Guid.NewGuid());
+        var second = new PartyMember(Guid.NewGuid(), Guid.NewGuid());
+        DungeonRun party = DungeonRun.Start(
+            Guid.NewGuid(),
+            Guid.NewGuid(),
+            _dungeon,
+            DateTimeOffset.UtcNow,
+            party: [first, second]
+        );
+        _dungeonRunRepositoryMock
+            .Setup(repository => repository.GetByIdAsync(party.Id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(party);
+        Position centre = party.HeroPosition;
+        DungeonFloor floor = _dungeon.Floors[0];
+        Direction open = new[]
+        {
+            Direction.North,
+            Direction.East,
+            Direction.South,
+            Direction.West,
+        }.First(direction => floor.IsWalkable(centre.Step(direction)));
+
+        await _handler.Handle(
+            new MoveHeroCommand(party.Id, open.ToString(), Guid.NewGuid(), second.PlayerId),
+            TestContext.Current.CancellationToken
+        );
+
+        party
+            .Participants.Single(hero => hero.HeroId == second.HeroId)
+            .Position.Should()
+            .Be(centre.Step(open));
+        party
+            .Participants.Single(hero => hero.HeroId == first.HeroId)
+            .Position.Should()
+            .Be(centre, "the first hero did not move");
     }
 }
