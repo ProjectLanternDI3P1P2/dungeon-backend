@@ -145,15 +145,18 @@ public sealed class DungeonRunReservationIntegrationTests : IAsyncLifetime
                 .Options
         );
 
-    private static DungeonRun Reserved(Guid heroId, DateTimeOffset? deadline = null) =>
-        DungeonRun.Start(
+    private static DungeonRun Reserved(Guid heroId, DateTimeOffset? deadline = null)
+    {
+        DungeonRun run = DungeonRun.Start(
             Guid.NewGuid(),
             Guid.NewGuid(),
             DungeonTestData.Generate(DungeonTestData.ReferenceSeed),
             Now,
-            [new PartyMember(Guid.NewGuid(), heroId)],
-            reservedUntil: deadline ?? Now.AddMinutes(5)
+            [new PartyMember(Guid.NewGuid(), heroId)]
         );
+        run.Reserve(deadline ?? Now.AddMinutes(5));
+        return run;
+    }
 
     private async Task<DungeonRun> SaveAsync(DungeonRun run)
     {

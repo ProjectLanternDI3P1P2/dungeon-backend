@@ -512,9 +512,9 @@ public class CreateDungeonRunCommandHandlerTests
             Guid.NewGuid(),
             DungeonTestData.Generate(DungeonTestData.ReferenceSeed),
             Now.AddMinutes(-10),
-            [new PartyMember(Guid.NewGuid(), Guid.NewGuid())],
-            reservedUntil: Now.AddMinutes(-5)
+            [new PartyMember(Guid.NewGuid(), Guid.NewGuid())]
         );
+        run.Reserve(Now.AddMinutes(-5));
         typeof(DungeonRun)
             .GetProperty(nameof(DungeonRun.Status))!
             .SetValue(run, DungeonRunStatus.Abandoned);

@@ -99,9 +99,13 @@ public class AbandonDungeonRunCommandHandlerTests
             [
                 new PartyMember(Guid.NewGuid(), Guid.NewGuid()),
                 new PartyMember(Guid.NewGuid(), Guid.NewGuid()),
-            ],
-            reservedUntil: reserved ? Now.AddMinutes(5) : null
+            ]
         );
+        if (reserved)
+        {
+            run.Reserve(Now.AddMinutes(5));
+        }
+
         _repositoryMock
             .Setup(repository => repository.GetByIdAsync(run.Id, It.IsAny<CancellationToken>()))
             .ReturnsAsync(run);

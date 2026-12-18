@@ -153,9 +153,6 @@ public sealed class DungeonRun
     /// tied to them and they are not locked in the run. Ignored when there is a party.
     /// </param>
     /// <param name="dungeonLevel">The party maximum when Player started the run.</param>
-    /// <param name="reservedUntil">
-    /// Deadline for the party to confirm the run by joining it; ignored without a roster.
-    /// </param>
     public static DungeonRun Start(
         Guid runId,
         Guid gameSessionId,
@@ -163,8 +160,7 @@ public sealed class DungeonRun
         DateTimeOffset startedAt,
         IEnumerable<PartyMember>? party = null,
         IEnumerable<Guid>? sandboxHeroIds = null,
-        int dungeonLevel = 1,
-        DateTimeOffset? reservedUntil = null
+        int dungeonLevel = 1
     )
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(dungeonLevel);
@@ -191,12 +187,6 @@ public sealed class DungeonRun
         run.ArriveOn(dungeon.Floors[0]);
         if (run.HasRoster)
         {
-            if (reservedUntil is { } deadline)
-            {
-                ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(deadline, startedAt);
-                run.ReservedUntil = deadline;
-            }
-
             foreach (PartyMember member in members.DistinctBy(member => member.HeroId))
             {
                 run._participants.Add(RunParticipant.Join(member.HeroId, member.PlayerId));
@@ -211,6 +201,29 @@ public sealed class DungeonRun
         }
 
         return run;
+    }
+
+    /// <summary>
+    /// Reserves a run that has just started: it waits for its party to confirm it by joining
+    /// before <paramref name="deadline"/>. Ignored without a roster: nobody would confirm it.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The run is no longer waiting to start.</exception>
+    public void Reserve(DateTimeOffset deadline)
+    {
+        if (!HasRoster)
+        {
+            return;
+        }
+
+        if (Status != DungeonRunStatus.Active || ConfirmedAt is not null || Turn != 0)
+        {
+            throw new InvalidOperationException(
+                $"Dungeon run '{Id}' has already started: it cannot be reserved."
+            );
+        }
+
+        ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(deadline, StartedAt);
+        ReservedUntil = deadline;
     }
 
     /// <summary>

@@ -26,17 +26,19 @@ public class DungeonRunReservationTests
     }
 
     [Fact]
-    public void Start_SandboxRunWithADeadline_IsNotReserved()
+    public void Reserve_SandboxRun_IsIgnored()
     {
-        // Act: no party would ever confirm it.
+        // Arrange
         DungeonRun run = DungeonRun.Start(
             Guid.NewGuid(),
             Guid.NewGuid(),
             DungeonTestData.Generate(DungeonTestData.ReferenceSeed),
             Now,
-            sandboxHeroIds: [Guid.NewGuid()],
-            reservedUntil: Now.AddMinutes(5)
+            sandboxHeroIds: [Guid.NewGuid()]
         );
+
+        // Act: no party would ever confirm it.
+        run.Reserve(Now.AddMinutes(5));
 
         // Assert
         run.ReservedUntil.Should().BeNull();
@@ -44,13 +46,28 @@ public class DungeonRunReservationTests
     }
 
     [Fact]
-    public void Start_DeadlineNotAfterTheStart_IsRejected()
+    public void Reserve_DeadlineNotAfterTheStart_IsRejected()
     {
         // Act
         Action act = () => Reserved(deadline: Now);
 
         // Assert
         act.Should().Throw<ArgumentOutOfRangeException>();
+    }
+
+    [Fact]
+    public void Reserve_RunAlreadyConfirmed_IsRejected()
+    {
+        // Arrange
+        DungeonRun run = Reserved();
+        run.ConfirmReservation(Now.AddMinutes(1));
+
+        // Act: a confirmed run must not wait for its party again.
+        Action act = () => run.Reserve(Now.AddMinutes(10));
+
+        // Assert
+        act.Should().Throw<InvalidOperationException>();
+        run.IsAwaitingConfirmation.Should().BeFalse();
     }
 
     [Fact]
@@ -105,13 +122,16 @@ public class DungeonRunReservationTests
         run.ConfirmedAt.Should().BeNull();
     }
 
-    private static DungeonRun Reserved(DateTimeOffset? deadline = null) =>
-        DungeonRun.Start(
+    private static DungeonRun Reserved(DateTimeOffset? deadline = null)
+    {
+        DungeonRun run = DungeonRun.Start(
             Guid.NewGuid(),
             Guid.NewGuid(),
             DungeonTestData.Generate(DungeonTestData.ReferenceSeed),
             Now,
-            [new PartyMember(Guid.NewGuid(), Guid.NewGuid())],
-            reservedUntil: deadline ?? Now.AddMinutes(5)
+            [new PartyMember(Guid.NewGuid(), Guid.NewGuid())]
         );
+        run.Reserve(deadline ?? Now.AddMinutes(5));
+        return run;
+    }
 }
