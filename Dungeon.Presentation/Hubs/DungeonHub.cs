@@ -1,5 +1,6 @@
 using Dungeon.Application.Abstractions;
 using Dungeon.Application.Features.DungeonRunUseCase.AuthorizeDungeonRunAccess;
+using Dungeon.Application.Features.DungeonRunUseCase.ConfirmDungeonRunReservation;
 using Dungeon.Application.Features.DungeonRunUseCase.DrinkPotion;
 using Dungeon.Application.Features.DungeonRunUseCase.GetDungeonRunById;
 using Dungeon.Application.Features.DungeonRunUseCase.MoveHero;
@@ -76,6 +77,13 @@ public sealed class DungeonHub(
                     userId,
                     options.Value.AllowRunsWithoutRoster
                 ),
+                Context.ConnectionAborted
+            );
+            // The first member of the party who joins confirms the reserved run: the
+            // client knows the run only from Player's answer, sent once Player committed
+            // its game session. Refused when the reservation expired first.
+            await mediator.Send(
+                new ConfirmDungeonRunReservationCommand(request.DungeonId),
                 Context.ConnectionAborted
             );
             // A fight left pending or failed (Combat was down) is asked again on reconnect.

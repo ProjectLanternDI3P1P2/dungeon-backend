@@ -48,6 +48,9 @@ namespace Dungeon.Infrastructure.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("DungeonRunId");
 
+                    b.Property<DateTimeOffset?>("ConfirmedAt")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<int>("CurrentFloor")
                         .HasColumnType("integer");
 
@@ -76,6 +79,9 @@ namespace Dungeon.Infrastructure.Migrations
                         .HasColumnType("boolean")
                         .HasDefaultValue(false);
 
+                    b.Property<DateTimeOffset?>("ReservedUntil")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<int>("RoomCount")
                         .HasColumnType("integer");
 
@@ -88,6 +94,7 @@ namespace Dungeon.Infrastructure.Migrations
                         .HasColumnType("timestamp with time zone");
 
                     b.Property<string>("Status")
+                        .IsConcurrencyToken()
                         .IsRequired()
                         .HasMaxLength(20)
                         .HasColumnType("character varying(20)");
@@ -120,6 +127,10 @@ namespace Dungeon.Infrastructure.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("GameSessionId");
+
+                    b.HasIndex("ReservedUntil")
+                        .HasDatabaseName("IX_DungeonRuns_AwaitingConfirmation")
+                        .HasFilter("\"ConfirmedAt\" IS NULL AND \"ReservedUntil\" IS NOT NULL");
 
                     b.HasIndex("Seed");
 

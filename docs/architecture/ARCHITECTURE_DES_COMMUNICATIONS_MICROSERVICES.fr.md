@@ -216,13 +216,21 @@ sequenceDiagram
   F->>P: StartSession(CommandId)
   P->>P: Vérifie créateur, héros, roster non verrouillé
   P->>D: gRPC CreateDungeonRun(CommandId, GameSessionId, groupe)
-  D->>D: Génère et persiste DungeonRun
+  D->>D: Génère et persiste DungeonRun, réservé jusqu'à ReservedUntil
   D-->>P: DungeonId + snapshot initial
   P->>P: Lie et démarre GameSession
   P-->>F: SessionStateChanged(snapshot)
-  F->>D: Connexion DungeonHub
+  F->>D: Connexion DungeonHub, JoinDungeon
+  D->>D: Confirme le run + dungeon-run-started dans l'outbox, même transaction
   D-->>F: Groupe autorisé + snapshot Dungeon
 ```
+
+Le démarrage est une saga « réserver puis confirmer » (ADR-0038 de Dungeon, cadre
+ADR-GLOB-005). Le premier `JoinDungeon` d'un membre du groupe confirme le run : le
+client ne connaît le run que par la réponse de Player, envoyée après son commit. Si
+Player échoue après l'appel, personne ne rejoint le run ; au bout de 5 minutes, Dungeon
+l'abandonne et libère ses héros. Aucun autre service n'en a entendu parler, donc aucun
+événement de compensation n'est nécessaire.
 
 ### Coffre et reward
 

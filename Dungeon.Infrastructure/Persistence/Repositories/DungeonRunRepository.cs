@@ -66,6 +66,45 @@ public sealed class DungeonRunRepository(DungeonDbContext dbContext) : IDungeonR
         return [.. parties.SelectMany(party => party).Intersect(wanted)];
     }
 
+    public async Task<IReadOnlyList<Guid>> ExpireReservationsAsync(
+        DateTimeOffset now,
+        int batchSize,
+        CancellationToken cancellationToken
+    )
+    {
+        // One statement: PostgreSQL checks the conditions again on each row it locks, so a
+        // run confirmed by a concurrent join is skipped. SKIP LOCKED lets two instances share
+        // the work. The confirmation side checks Status as a concurrency token, so a join
+        // that loses the race is refused instead of confirming an abandoned run.
+        // The batch is a MATERIALIZED CTE: as an IN (subquery), PostgreSQL may run the
+        // subquery more than once, and with SKIP LOCKED each run can pick other rows, so the
+        // batch could exceed its limit.
+        string abandoned = nameof(DungeonRunStatus.Abandoned);
+        string active = nameof(DungeonRunStatus.Active);
+        List<Guid> expired = await dbContext
+            .Database.SqlQuery<Guid>(
+                $"""
+                WITH due AS MATERIALIZED (
+                    SELECT "DungeonRunId" FROM "DungeonRuns"
+                    WHERE "Status" = {active}
+                      AND "ConfirmedAt" IS NULL
+                      AND "ReservedUntil" <= {now}
+                    ORDER BY "ReservedUntil"
+                    LIMIT {batchSize}
+                    FOR UPDATE SKIP LOCKED
+                )
+                UPDATE "DungeonRuns" AS run SET "Status" = {abandoned}
+                FROM due
+                WHERE run."DungeonRunId" = due."DungeonRunId"
+                  AND run."Status" = {active}
+                  AND run."ConfirmedAt" IS NULL
+                RETURNING run."DungeonRunId" AS "Value"
+                """
+            )
+            .ToListAsync(cancellationToken);
+        return expired;
+    }
+
     public async Task LockGameSessionAsync(Guid gameSessionId, CancellationToken cancellationToken)
     {
         if (dbContext.Database.IsNpgsql())

@@ -1,3 +1,4 @@
+using Dungeon.Application.Models;
 using Dungeon.Application.Ports;
 using Dungeon.Domain.Entities;
 using Dungeon.Domain.Exceptions;
@@ -16,6 +17,7 @@ public sealed class CreateDungeonRunCommandHandler(
     IDungeonProvider dungeonProvider,
     ISeedGenerator seedGenerator,
     DungeonSettings dungeonSettings,
+    RunReservationPolicy reservationPolicy,
     IClock clock
 ) : IRequestHandler<CreateDungeonRunCommand>
 {
@@ -35,49 +37,14 @@ public sealed class CreateDungeonRunCommandHandler(
         }
 
         await dungeonRunRepository.LockGameSessionAsync(request.GameSessionId, cancellationToken);
-        DungeonRun? existing = await dungeonRunRepository.GetByIdAsync(
-            request.RunId,
-            cancellationToken
-        );
-        if (existing is not null)
-        {
-            if (existing.GameSessionId != request.GameSessionId)
-            {
-                throw new DungeonRunAlreadyExistsException(request.RunId);
-            }
-
-            // Player calls this synchronously and may retry: the same request is a no-op.
-            return;
-        }
-
-        // A game session explores one dungeon (ADR-GLOB-011). Player may start it again
-        // under another idempotency key, after losing the answer to the first call: the
-        // run already started is kept, and the caller reads it back by game session.
-        if (
-            await dungeonRunRepository.FindByGameSessionIdAsync(
-                request.GameSessionId,
-                cancellationToken
-            )
-            is not null
-        )
+        if (await IsAlreadyStartedAsync(request, cancellationToken))
         {
             return;
         }
 
         // Checked after the replays above: a retry must not trip over its own heroes.
         IReadOnlyList<PartyMember> participants = request.Participants ?? [];
-        List<Guid> heroIds = [.. participants.Select(participant => participant.HeroId)];
-        if (heroIds.Count > 0)
-        {
-            IReadOnlyList<Guid> busyHeroes = await dungeonRunRepository.FindHeroesInActiveRunAsync(
-                [.. heroIds],
-                cancellationToken
-            );
-            if (busyHeroes.Count > 0)
-            {
-                throw new HeroAlreadyInActiveRunException(busyHeroes);
-            }
-        }
+        await EnsureHeroesAreFreeAsync(participants, cancellationToken);
 
         (Seed seed, DungeonSettings settings, int generatorVersion) = request.Seed is null
             ? (
@@ -101,25 +68,95 @@ public sealed class CreateDungeonRunCommandHandler(
             ]);
         }
 
+        DateTimeOffset startedAt = clock.UtcNow;
         DungeonRun run = DungeonRun.Start(
             request.RunId,
             request.GameSessionId,
             dungeon,
-            clock.UtcNow,
+            startedAt,
             participants,
             request.SandboxHeroIds,
             request.DungeonLevel
         );
+        if (reservationPolicy.DeadlineFor(startedAt) is { } deadline)
+        {
+            run.Reserve(deadline);
+        }
+
         await dungeonRunRepository.AddAsync(run, cancellationToken);
 
-        // A locked party names the player of every hero; sandbox runs are not attributed.
-        if (run.HasRoster)
+        // A locked party names the player of every hero; sandbox runs are not attributed. A
+        // reserved run is announced when its party confirms it by joining, not before.
+        if (run.HasRoster && !run.IsAwaitingConfirmation)
         {
             Dictionary<Guid, Guid> owners = participants.ToDictionary(
                 member => member.HeroId,
                 member => member.PlayerId
             );
             dungeonRunRepository.AddOutboxMessage(DungeonRunStartedMessage.Create(run, owners));
+        }
+    }
+
+    /// <summary>
+    /// Whether this start replays one already handled: the same run, or another run of the same
+    /// game session. Refused when the run belongs to another session, or when Player retries a
+    /// run whose reservation expired.
+    /// </summary>
+    private async Task<bool> IsAlreadyStartedAsync(
+        CreateDungeonRunCommand request,
+        CancellationToken cancellationToken
+    )
+    {
+        DungeonRun? existing = await dungeonRunRepository.GetByIdAsync(
+            request.RunId,
+            cancellationToken
+        );
+        if (existing is not null)
+        {
+            if (existing.GameSessionId != request.GameSessionId)
+            {
+                throw new DungeonRunAlreadyExistsException(request.RunId);
+            }
+
+            // Player must not commit a session on a run whose party is already released.
+            if (existing.HasReservationExpired)
+            {
+                throw new DungeonRunReservationExpiredException(existing.Id);
+            }
+
+            // Player calls this synchronously and may retry: the same request is a no-op.
+            return true;
+        }
+
+        // A game session explores one dungeon (ADR-GLOB-011). Player may start it again
+        // under another idempotency key, after losing the answer to the first call: the
+        // run already started is kept, and the caller reads it back by game session.
+        // A run whose reservation expired is not kept: the session gets a new run.
+        return await dungeonRunRepository.FindByGameSessionIdAsync(
+            request.GameSessionId,
+            cancellationToken
+        )
+            is { HasReservationExpired: false };
+    }
+
+    /// <summary>A hero explores one active run at a time (ADR-GLOB-011).</summary>
+    private async Task EnsureHeroesAreFreeAsync(
+        IReadOnlyList<PartyMember> participants,
+        CancellationToken cancellationToken
+    )
+    {
+        if (participants.Count == 0)
+        {
+            return;
+        }
+
+        IReadOnlyList<Guid> busyHeroes = await dungeonRunRepository.FindHeroesInActiveRunAsync(
+            [.. participants.Select(participant => participant.HeroId)],
+            cancellationToken
+        );
+        if (busyHeroes.Count > 0)
+        {
+            throw new HeroAlreadyInActiveRunException(busyHeroes);
         }
     }
 

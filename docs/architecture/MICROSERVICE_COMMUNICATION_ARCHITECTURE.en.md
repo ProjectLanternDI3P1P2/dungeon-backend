@@ -244,13 +244,20 @@ sequenceDiagram
   F->>P: StartSession(CommandId)
   P->>P: Verify creator, heroes and unlocked roster
   P->>D: gRPC CreateDungeonRun(CommandId, GameSessionId, party)
-  D->>D: Generate and persist DungeonRun
+  D->>D: Generate and persist DungeonRun, reserved until ReservedUntil
   D-->>P: DungeonId + initial snapshot
   P->>P: Link and start GameSession
   P-->>F: SessionStateChanged(snapshot)
-  F->>D: Connect DungeonHub
+  F->>D: Connect DungeonHub, JoinDungeon
+  D->>D: Confirm the run + dungeon-run-started in the outbox, one transaction
   D-->>F: Authorized group + Dungeon snapshot
 ```
+
+Starting a run is a reserve-then-confirm saga (Dungeon ADR-0038, under ADR-GLOB-005).
+The first `JoinDungeon` of a party member confirms the run: the client learns the run
+only from Player's answer, sent after Player's commit. If Player fails after the call,
+nobody joins the run; after 5 minutes Dungeon abandons it and frees its heroes. No
+other service heard of it, so no compensating event is needed.
 
 ### Chest reward
 

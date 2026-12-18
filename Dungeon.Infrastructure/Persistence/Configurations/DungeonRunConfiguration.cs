@@ -33,7 +33,24 @@ public class DungeonRunConfiguration : IEntityTypeConfiguration<DungeonRun>
 
         builder.Property(run => run.FloorCount).IsRequired();
 
-        builder.Property(run => run.Status).IsRequired().HasMaxLength(20).HasConversion<string>();
+        // A concurrency token: a join confirming a run that the reservation sweep abandoned in
+        // the meantime fails instead of announcing an abandoned run.
+        builder
+            .Property(run => run.Status)
+            .IsRequired()
+            .HasMaxLength(20)
+            .HasConversion<string>()
+            .IsConcurrencyToken();
+
+        // The saga that starts a run: reserved until a member of the party joins it.
+        builder.Property(run => run.ReservedUntil);
+        builder.Property(run => run.ConfirmedAt);
+        builder.Ignore(run => run.IsAwaitingConfirmation);
+        builder.Ignore(run => run.HasReservationExpired);
+        builder
+            .HasIndex(run => run.ReservedUntil)
+            .HasFilter("\"ConfirmedAt\" IS NULL AND \"ReservedUntil\" IS NOT NULL")
+            .HasDatabaseName("IX_DungeonRuns_AwaitingConfirmation");
 
         builder.Property(run => run.CurrentFloor).IsRequired();
 

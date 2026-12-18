@@ -1,3 +1,4 @@
+using Dungeon.Application.Models;
 using Dungeon.Application.Ports;
 using Dungeon.Infrastructure.Persistence;
 using Dungeon.Test.TestSupport;
@@ -7,6 +8,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
 
 namespace Dungeon.Test.Integration;
@@ -46,6 +48,25 @@ public sealed class DungeonWebApplicationFactory(
             services.AddSingleton<IHeroAppearanceClient>(provider =>
                 provider.GetRequiredService<FakeHeroAppearanceClient>()
             );
+
+            // Runs start confirmed, as before the saga, so that the tests of a started run need
+            // no join first. Replaced here, not through configuration: Program reads the
+            // reservation settings while registering services, before the in-memory values
+            // above apply. DungeonRunReservationIntegrationTests reserves its runs itself and
+            // checks the saga against PostgreSQL, without a sweeper racing it.
+            services.RemoveAll<RunReservationPolicy>();
+            services.AddSingleton(RunReservationPolicy.Disabled);
+            foreach (
+                ServiceDescriptor sweeper in services
+                    .Where(descriptor =>
+                        descriptor.ServiceType == typeof(IHostedService)
+                        && descriptor.ImplementationType?.Name == "DungeonRunReservationSweeper"
+                    )
+                    .ToList()
+            )
+            {
+                services.Remove(sweeper);
+            }
             configureServices?.Invoke(services);
         });
     }

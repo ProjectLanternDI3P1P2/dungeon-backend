@@ -22,8 +22,14 @@ public sealed class AbandonDungeonRunCommandHandler(IDungeonRunRepository reposi
             throw new KeyNotFoundException("The run does not belong to this session.");
 
         DungeonRunStatus previousStatus = run.Status;
+        // A reserved run was never announced (ADR-0038): ending it must not tell the other
+        // services about a run they never heard of.
+        bool announced = !run.IsAwaitingConfirmation;
         run.Abandon();
-        if (DungeonRunEndedMessage.WhenEnded(previousStatus, run, clock.UtcNow, []) is { } ended)
+        if (
+            announced
+            && DungeonRunEndedMessage.WhenEnded(previousStatus, run, clock.UtcNow, []) is { } ended
+        )
             repository.AddOutboxMessage(ended);
 
         return run.Status == DungeonRunStatus.Abandoned;
