@@ -1,5 +1,4 @@
 using Dungeon.Application.Features.DungeonRunUseCase.OpenChest;
-using Dungeon.Application.Messaging;
 using Dungeon.Application.Models;
 using Dungeon.Application.Ports;
 using Dungeon.Domain.Entities;
@@ -18,7 +17,7 @@ namespace Dungeon.Test.Features.DungeonRunUseCase.OpenChest;
 public sealed class OpenChestCommandHandlerTests
 {
     private readonly Mock<IDungeonRunRepository> _dungeonRunRepositoryMock = new();
-    private readonly Mock<IMessagePublisher> _messagePublisherMock = new();
+    private readonly List<OutboxMessage> _outbox = [];
     private readonly Mock<IRewardClient> _rewardClientMock = new();
     private readonly Mock<IPlayerIdentityClient> _identity = new();
     private readonly Mock<IClock> _clockMock = new();
@@ -39,11 +38,9 @@ public sealed class OpenChestCommandHandlerTests
         _clockMock
             .SetupGet(clock => clock.UtcNow)
             .Returns(DateTimeOffset.Parse("2026-10-19T12:00:00Z"));
-        _messagePublisherMock
-            .Setup(publisher =>
-                publisher.PublishAsync(It.IsAny<MessageEnvelope>(), It.IsAny<CancellationToken>())
-            )
-            .Returns(Task.CompletedTask);
+        _dungeonRunRepositoryMock
+            .Setup(repository => repository.AddOutboxMessage(It.IsAny<OutboxMessage>()))
+            .Callback<OutboxMessage>(_outbox.Add);
         _rewardClientMock
             .Setup(client =>
                 client.GenerateChestLootAsync(
@@ -72,7 +69,6 @@ public sealed class OpenChestCommandHandlerTests
             _dungeonRunRepositoryMock.Object,
             new GeneratingDungeonProvider(),
             _clockMock.Object,
-            _messagePublisherMock.Object,
             _rewardClientMock.Object,
             _identity.Object
         );
@@ -106,14 +102,8 @@ public sealed class OpenChestCommandHandlerTests
                 ),
             Times.Once
         );
-        _messagePublisherMock.Verify(
-            publisher =>
-                publisher.PublishAsync(
-                    It.Is<MessageEnvelope>(message => message.Type == "dungeon.chest.opened"),
-                    It.IsAny<CancellationToken>()
-                ),
-            Times.Once
-        );
+        // Saved in the outbox, so it leaves only once the opening is committed.
+        _outbox.Should().ContainSingle().Which.RoutingKey.Should().Be("dungeon.chest.opened.v1");
     }
 
     [Fact]
@@ -140,11 +130,7 @@ public sealed class OpenChestCommandHandlerTests
                 ),
             Times.Never
         );
-        _messagePublisherMock.Verify(
-            publisher =>
-                publisher.PublishAsync(It.IsAny<MessageEnvelope>(), It.IsAny<CancellationToken>()),
-            Times.Never
-        );
+        _outbox.Should().BeEmpty();
     }
 
     [Fact]
@@ -209,11 +195,7 @@ public sealed class OpenChestCommandHandlerTests
 
         _run.OpenedChests.Should().ContainSingle();
         _run.Turn.Should().Be(turn);
-        _messagePublisherMock.Verify(
-            publisher =>
-                publisher.PublishAsync(It.IsAny<MessageEnvelope>(), It.IsAny<CancellationToken>()),
-            Times.Once
-        );
+        _outbox.Should().ContainSingle();
     }
 
     [Fact]

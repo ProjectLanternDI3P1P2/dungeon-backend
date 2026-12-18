@@ -12,7 +12,6 @@ public sealed class OpenChestCommandHandler(
     IDungeonRunRepository dungeonRunRepository,
     IDungeonProvider dungeonProvider,
     IClock clock,
-    IMessagePublisher messagePublisher,
     IRewardClient rewardClient,
     IPlayerIdentityClient playerIdentity
 ) : IRequestHandler<OpenChestCommand, ChestLoot>
@@ -51,18 +50,19 @@ public sealed class OpenChestCommandHandler(
         if (opened)
         {
             // Rewards owns the contents; Dungeon only records the confirmed opening and exposes
-            // the returned list to the caller. The state mutation is transactional with the
-            // command, so a failed reward call or event publication rolls it back.
-            await messagePublisher.PublishAsync(
-                ChestOpenedMessageFactory.Create(
-                    run.Id,
-                    run.GameSessionId,
-                    run.Seed.ToString(),
-                    run.CurrentFloor,
-                    request.ElementId,
-                    openedAt
-                ),
-                cancellationToken
+            // the returned list to the caller. The fact goes through the outbox, in the
+            // transaction of the opening: it leaves only if the opening is committed.
+            dungeonRunRepository.AddOutboxMessage(
+                OutboxMessages.From(
+                    ChestOpenedMessageFactory.Create(
+                        run.Id,
+                        run.GameSessionId,
+                        run.Seed.ToString(),
+                        run.CurrentFloor,
+                        request.ElementId,
+                        openedAt
+                    )
+                )
             );
         }
 

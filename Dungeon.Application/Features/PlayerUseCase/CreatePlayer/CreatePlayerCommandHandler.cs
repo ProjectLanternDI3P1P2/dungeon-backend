@@ -5,10 +5,8 @@ using MediatR;
 
 namespace Dungeon.Application.Features.PlayerUseCase.CreatePlayer;
 
-public sealed class CreatePlayerCommandHandler(
-    IPlayerRepository playerRepository,
-    IMessagePublisher messagePublisher
-) : IRequestHandler<CreatePlayerCommand>
+public sealed class CreatePlayerCommandHandler(IPlayerRepository playerRepository)
+    : IRequestHandler<CreatePlayerCommand>
 {
     public async Task Handle(CreatePlayerCommand request, CancellationToken cancellationToken)
     {
@@ -23,15 +21,17 @@ public sealed class CreatePlayerCommandHandler(
 
         await playerRepository.AddPlayerAsync(player, cancellationToken);
 
-        await messagePublisher.PublishAsync(
-            PlayerCreatedMessageFactory.Create(
-                player.Id,
-                player.Name,
-                player.Attack,
-                player.Health,
-                player.MaxHealth
-            ),
-            cancellationToken
+        // Saved with the player: the fact leaves only once the player is committed.
+        playerRepository.AddOutboxMessage(
+            OutboxMessages.From(
+                PlayerCreatedMessageFactory.Create(
+                    player.Id,
+                    player.Name,
+                    player.Attack,
+                    player.Health,
+                    player.MaxHealth
+                )
+            )
         );
     }
 }

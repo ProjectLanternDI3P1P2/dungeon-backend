@@ -182,19 +182,19 @@ PostgreSQL port `5433`. The Compose API uses its own `postgres:5432` connection.
 
 ## Asynchronous messaging
 
-`IMessagePublisher` is the application seam for integration messages; its
-`MessageEnvelope` contains no RabbitMQ type. `RabbitMqMessagePublisher` is the
-RabbitMQ adapter registered when `RabbitMq:Enabled` is true. It serializes the
-broker-independent Protobuf envelope from `dungeon_events_v1.proto`, declares the
-durable `dungeon.events` topic exchange, and publishes each event with the routing
-key `<type>.v<version>`.
+Use cases never publish to RabbitMQ directly. They save an `OutboxMessage` in the
+PostgreSQL transaction of the command (`OutboxMessages.From` turns a broker-independent
+`MessageEnvelope` into a row), so a message leaves only once the change it reports is
+committed (ADR-GLOB-005). When `RabbitMq:Enabled` is true, the outbox worker sends the
+pending rows to the durable `dungeon.events` topic exchange with the routing key
+`<type>.v<version>` and publisher confirms; a row stays pending until RabbitMQ
+confirms it.
 
-Creating a player publishes `dungeon.player.created.v1`, whose payload is the
-versioned `PlayerCreated` Protobuf message. Opening a chest publishes
-`dungeon.chest.opened.v1` (`ChestOpened`). In Compose, the adapter connects to
-the `rabbitmq` service. For a local run without the broker, leave `Enabled` false;
-the no-op adapter keeps the application runnable while preserving the same
-application interface.
+Creating a player saves `dungeon.player.created.v1`, whose payload is the versioned
+`PlayerCreated` Protobuf message wrapped in the envelope of `dungeon_events_v1.proto`.
+Opening a chest saves `dungeon.chest.opened.v1` (`ChestOpened`). In Compose, the worker
+connects to the `rabbitmq` service. For a local run without the broker, leave `Enabled`
+false: the rows stay in PostgreSQL and the application keeps running.
 
 Starting a run through gRPC stores a `DungeonRunStarted` collection event in the same
 PostgreSQL transaction as the run when Player provides every participant's owner ID.

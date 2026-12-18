@@ -1,4 +1,3 @@
-using Dungeon.Application.Messaging;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
@@ -19,14 +18,12 @@ public static class MessagingServiceRegistration
         Validate(options);
         services.AddSingleton(Options.Create(options));
 
+        // Disabled: the outbox rows stay in PostgreSQL until a deployment enables the broker.
         if (!options.Enabled)
-            return services.AddSingleton<IMessagePublisher, NoOpMessagePublisher>();
+            return services;
 
         return services
             .AddSingleton<RabbitMqMessagePublisher>()
-            .AddSingleton<IMessagePublisher>(provider =>
-                provider.GetRequiredService<RabbitMqMessagePublisher>()
-            )
             .AddScoped<OutboxDispatcher>()
             .AddHostedService<OutboxPublisherWorker>();
     }
