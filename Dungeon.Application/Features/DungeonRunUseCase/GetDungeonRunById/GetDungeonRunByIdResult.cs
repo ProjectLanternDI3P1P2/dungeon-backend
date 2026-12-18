@@ -73,12 +73,20 @@ public sealed class GetDungeonRunByIdResult
     /// <summary>The heroes of the party: their hit points and mana, their place, ghost and gate state.</summary>
     public IReadOnlyList<HeroStateResult> Heroes { get; init; } = [];
 
+    /// <summary>
+    /// The members of the party (roster) and their presence on the hub; empty for a run without a
+    /// roster.
+    /// </summary>
+    public IReadOnlyList<PartyMemberResult> Party { get; init; } = [];
+
     /// <param name="dungeon">The dungeon of the run, rebuilt from its seed.</param>
+    /// <param name="party">The members and their presence; empty when omitted.</param>
     /// <param name="encounterRules">How contacts become fights; Stub when omitted.</param>
     public static GetDungeonRunByIdResult From(
         DungeonRun run,
         GeneratedDungeon dungeon,
-        EncounterRules? encounterRules = null
+        EncounterRules? encounterRules = null,
+        IReadOnlyList<PartyMemberResult>? party = null
     )
     {
         DungeonFloor floor = dungeon.Floors[run.CurrentFloor];
@@ -120,6 +128,7 @@ public sealed class GetDungeonRunByIdResult
                 ? EncounterResult.From(encounter)
                 : null,
             Heroes = [.. run.Participants.Select(HeroStateResult.From)],
+            Party = party ?? [],
             CombatEnabled = run.CombatRules(encounterRules) is not null,
         };
     }

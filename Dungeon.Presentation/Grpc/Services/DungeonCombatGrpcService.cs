@@ -6,6 +6,7 @@ using Dungeon.Presentation.Hubs;
 using Grpc.Core;
 using MediatR;
 using Microsoft.AspNetCore.SignalR;
+using Serilog.Context;
 using DomainHeroFinalState = Dungeon.Domain.ValueObjects.HeroFinalState;
 using ILogger = Serilog.ILogger;
 
@@ -51,6 +52,10 @@ public sealed class DungeonCombatGrpcService(
             .. request.DefeatedElementIds.Select(id => ParseUuid(id, "defeated_element_ids")),
         ];
 
+        using IDisposable commandScope = LogContext.PushProperty("CommandId", commandId);
+        using IDisposable dungeonScope = LogContext.PushProperty("DungeonId", runId);
+        using IDisposable combatScope = LogContext.PushProperty("CombatId", combatId);
+        using IDisposable encounterScope = LogContext.PushProperty("EncounterId", encounterId);
         logger.Information(
             "gRPC request {CommandId}: combat {CombatId} of run {RunId}, encounter {EncounterId} ended {Outcome}.",
             commandId,
@@ -86,6 +91,18 @@ public sealed class DungeonCombatGrpcService(
         GetDungeonRunByIdResult snapshot = await mediator.Send(
             new GetDungeonRunByIdQuery(runId),
             context.CancellationToken
+        );
+        using IDisposable sessionScope = LogContext.PushProperty(
+            "GameSessionId",
+            snapshot.GameSessionId
+        );
+        logger.Information(
+            "Combat {CombatId} settled encounter {EncounterId} of dungeon run {DungeonId} (game session {GameSessionId}): run {RunStatus}.",
+            combatId,
+            encounterId,
+            runId,
+            snapshot.GameSessionId,
+            runStatus
         );
         await dungeonHub.Clients.Group(DungeonHub.GroupName(runId)).DungeonStateChanged(snapshot);
 

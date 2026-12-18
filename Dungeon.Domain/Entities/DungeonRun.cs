@@ -123,8 +123,26 @@ public sealed class DungeonRun
     /// </summary>
     public Position HeroPosition => LeadHero?.Position ?? new Position(HeroX, HeroY);
 
-    private RunParticipant? LeadHero =>
-        _participants.Find(member => !member.IsGhost) ?? _participants.FirstOrDefault();
+    // Owned rows may come back from PostgreSQL in a different order after every step.
+    // The original roster fixes the legacy camera for the lifetime of the run.
+    private RunParticipant? LeadHero
+    {
+        get
+        {
+            foreach (Guid heroId in _heroIds)
+            {
+                if (
+                    _participants.Find(member => member.HeroId == heroId && !member.IsGhost) is
+                    { } hero
+                )
+                    return hero;
+            }
+
+            return _participants.Find(member => !member.IsGhost)
+                ?? _participants.Find(member => member.HeroId == _heroIds.FirstOrDefault())
+                ?? _participants.FirstOrDefault();
+        }
+    }
 
     /// <summary>Where the mobs look for someone: every hero not knocked out.</summary>
     internal IReadOnlyList<Position> LivingHeroPositions =>
@@ -430,13 +448,46 @@ public sealed class DungeonRun
     /// <returns>Whether the party went down.</returns>
     public bool ApplyGateDeadline(DateTimeOffset now, GeneratedDungeon dungeon)
     {
-        if (Status != DungeonRunStatus.Active || GateDeadline is not { } deadline || deadline > now)
+        if (
+            Status != DungeonRunStatus.Active
+            || OpenEncounter is not null
+            || GateDeadline is not { } deadline
+            || deadline > now
+        )
         {
             return false;
         }
 
         Descend(dungeon);
         return true;
+    }
+
+    /// <summary>Refuses what cannot be done once the run is over or while a fight is unresolved.</summary>
+    public void RequireExploring()
+    {
+        RequireActive();
+        if (OpenEncounter is RunEncounter fight)
+        {
+            throw new EncounterInProgressException(Id, fight.Id);
+        }
+    }
+
+    /// <summary>
+    /// Gives the effects of a potion to one hero of the run. It costs no turn: the mobs do not
+    /// play.
+    /// </summary>
+    public void DrinkPotion(
+        Guid heroId,
+        IReadOnlyCollection<PotionEffect> effects,
+        HeroMaximums maximums
+    )
+    {
+        RequireExploring();
+        RunParticipant hero = _participants.Single(member => member.HeroId == heroId);
+        foreach (PotionEffect effect in effects)
+        {
+            hero.Drink(effect, maximums);
+        }
     }
 
     /// <summary>
@@ -683,11 +734,11 @@ public sealed class DungeonRun
 
     /// <summary>
     /// Opens the chest represented by an <see cref="ElementType.Item"/> on the current floor.
-    /// The opening hero must stand on the chest tile or one of its eight neighbouring tiles; a ghost cannot. Retrying a
-    /// successfully opened chest is harmless:
-    /// it returns <see langword="false"/> without consuming another turn.
+    /// Refused while an encounter is open: the party fights before it loots.
+    /// The party must stand on the chest tile or one of its eight neighbouring tiles. A chest opens
+    /// once: opening it again is refused (<see cref="ChestAlreadyOpenedException"/>).
     /// </summary>
-    public bool OpenChest(
+    public void OpenChest(
         Guid elementId,
         GeneratedDungeon dungeon,
         DateTimeOffset openedAt,
@@ -695,6 +746,11 @@ public sealed class DungeonRun
     )
     {
         DungeonFloor floor = GetCurrentFloor(dungeon);
+        if (OpenEncounter is RunEncounter fight)
+        {
+            throw new EncounterInProgressException(Id, fight.Id);
+        }
+
         DungeonElement? chest = floor.Elements.SingleOrDefault(element =>
             element.Id == elementId && element.Type == ElementType.Item
         );
@@ -722,20 +778,24 @@ public sealed class DungeonRun
             )
         )
         {
-            return false;
+            throw new ChestAlreadyOpenedException(Id, CurrentFloor, elementId);
         }
 
         OpenedChests.Add(new OpenedChest(Id, CurrentFloor, elementId, openedAt));
         Turn++;
-        return true;
     }
 
-    private DungeonFloor GetCurrentFloor(GeneratedDungeon dungeon)
+    private void RequireActive()
     {
         if (Status != DungeonRunStatus.Active)
         {
             throw new DungeonRunNotActiveException(Id, Status);
         }
+    }
+
+    private DungeonFloor GetCurrentFloor(GeneratedDungeon dungeon)
+    {
+        RequireActive();
 
         if (dungeon.Seed != Seed || dungeon.GeneratorVersion != GeneratorVersion)
         {

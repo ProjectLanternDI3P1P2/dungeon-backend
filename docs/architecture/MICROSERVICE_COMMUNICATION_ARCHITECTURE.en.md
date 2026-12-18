@@ -265,7 +265,7 @@ sequenceDiagram
   D->>R: gRPC GenerateChestLoot(command_id, run, chest, floor, difficulty)
   R->>R: Create or replay idempotent loot
   R-->>D: Confirmed loot + items
-  D->>D: Mark chest opened in the transaction
+  D->>D: Mark chest opened and save ChestOpened in the outbox, one transaction
   D-->>F: 200 { run, loot }
 ```
 

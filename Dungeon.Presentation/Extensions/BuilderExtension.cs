@@ -1,4 +1,5 @@
 using System.IO.Compression;
+using Dungeon.Application.Services;
 using Dungeon.Presentation.Extensions.LogExtension;
 using Dungeon.Presentation.Grpc.Interceptors;
 using Dungeon.Presentation.Hubs;
@@ -98,6 +99,14 @@ public static class BuilderExtension
         }
         builder.Services.Configure<DungeonHubOptions>(
             builder.Configuration.GetSection(DungeonHubOptions.SectionName)
+        );
+        DungeonHubOptions hubOptions = builder
+            .Configuration.GetSection(DungeonHubOptions.SectionName)
+            .Get<DungeonHubOptions>()
+            ?? new DungeonHubOptions();
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(hubOptions.ReconnectionGraceSeconds);
+        builder.Services.AddSingleton(
+            new PresenceRules(TimeSpan.FromSeconds(hubOptions.ReconnectionGraceSeconds))
         );
 
         ConfigureLogger(builder);

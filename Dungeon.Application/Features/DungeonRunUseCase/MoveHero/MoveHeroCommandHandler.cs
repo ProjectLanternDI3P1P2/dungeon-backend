@@ -9,6 +9,7 @@ using Dungeon.Domain.ValueObjects;
 using FluentValidation;
 using FluentValidation.Results;
 using MediatR;
+using ILogger = Serilog.ILogger;
 
 namespace Dungeon.Application.Features.DungeonRunUseCase.MoveHero;
 
@@ -17,7 +18,8 @@ public sealed class MoveHeroCommandHandler(
     IDungeonProvider dungeonProvider,
     MobRules mobRules,
     EncounterRules encounterRules,
-    IClock clock
+    IClock clock,
+    ILogger logger
 ) : IRequestHandler<MoveHeroCommand, bool>
 {
     public async Task<bool> Handle(MoveHeroCommand request, CancellationToken cancellationToken)
@@ -62,7 +64,30 @@ public sealed class MoveHeroCommandHandler(
         // outside the floor raise InvalidMoveException (409) and leave the run untouched.
         // Then the mobs of the floor take their turn.
         // In Combat mode a contact opens an encounter instead (started in Combat after commit).
+        int floorBefore = run.CurrentFloor;
+        int? roomBefore = RoomOfHero(run, dungeon, request.PlayerId);
         run.MoveHero(direction, dungeon, mobRules, encounterRules, request.PlayerId, now);
+
+        int? roomAfter = RoomOfHero(run, dungeon, request.PlayerId);
+        if (roomAfter is int room && (roomAfter != roomBefore || run.CurrentFloor != floorBefore))
+        {
+            logger.Information(
+                "Hero in dungeon run {DungeonId} entered room {RoomId} of floor {Floor}.",
+                run.Id,
+                room,
+                run.CurrentFloor
+            );
+        }
+
         return true;
+    }
+
+    private static int? RoomOfHero(DungeonRun run, GeneratedDungeon dungeon, Guid? playerId)
+    {
+        Position position = playerId is Guid player
+            ? run.Participants.FirstOrDefault(hero => hero.PlayerId == player)?.Position
+                ?? run.HeroPosition
+            : run.HeroPosition;
+        return dungeon.Floors[run.CurrentFloor].GetRoomId(position);
     }
 }

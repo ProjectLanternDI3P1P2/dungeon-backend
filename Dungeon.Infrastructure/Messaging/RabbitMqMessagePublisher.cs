@@ -1,59 +1,21 @@
 using Dungeon.Application.Features.EncounterUseCase.ResolveEncounter;
-using Dungeon.Application.Messaging;
-using Dungeon.Contracts.Events.V1;
 using Dungeon.Domain.Entities;
-using Google.Protobuf;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using RabbitMQ.Client;
 
 namespace Dungeon.Infrastructure.Messaging;
 
-/// <summary>RabbitMQ adapter for the broker-independent message publisher seam.</summary>
+/// <summary>
+/// Publishes the outbox rows to RabbitMQ with publisher confirms. Use cases never publish
+/// directly: they save an <see cref="OutboxMessage"/> in their transaction (ADR-GLOB-005).
+/// </summary>
 public sealed class RabbitMqMessagePublisher(
     IOptions<RabbitMqOptions> options,
     ILogger<RabbitMqMessagePublisher> logger
-) : IMessagePublisher
+)
 {
     private static readonly TimeSpan PublishTimeout = TimeSpan.FromSeconds(15);
-
-    public async Task PublishAsync(MessageEnvelope message, CancellationToken cancellationToken)
-    {
-        RabbitMqOptions settings = options.Value;
-        ConnectionFactory factory = CreateConnectionFactory(settings);
-
-        await using IConnection connection = await factory.CreateConnectionAsync(cancellationToken);
-        await using IChannel channel = await connection.CreateChannelAsync(
-            cancellationToken: cancellationToken
-        );
-        await DeclareExchangeAsync(channel, settings.ExchangeName, cancellationToken);
-
-        MessageEnvelopeMessage envelope = new()
-        {
-            MessageId = message.MessageId.ToString(),
-            CorrelationId = message.CorrelationId,
-            CausationId = message.CausationId ?? string.Empty,
-            Type = message.Type,
-            Version = message.Version,
-            OccurredAtUtc = message.OccurredAtUtc.ToString("O"),
-            Producer = message.Producer,
-            Payload = ByteString.CopyFrom(message.Payload.Span),
-        };
-
-        await channel.BasicPublishAsync(
-            settings.ExchangeName,
-            $"{message.Type}.v{message.Version}",
-            mandatory: true,
-            body: envelope.ToByteArray(),
-            cancellationToken: cancellationToken
-        );
-
-        logger.LogInformation(
-            "Published integration message {MessageType} with id {MessageId}",
-            message.Type,
-            message.MessageId
-        );
-    }
 
     public async Task PublishAsync(OutboxMessage message, CancellationToken cancellationToken)
     {

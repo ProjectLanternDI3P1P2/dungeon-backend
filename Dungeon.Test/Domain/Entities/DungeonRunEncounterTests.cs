@@ -113,6 +113,21 @@ public sealed class DungeonRunEncounterTests
     }
 
     [Fact]
+    public void OpenChest_DuringAnEncounter_IsRefusedAndChangesNothing()
+    {
+        // AC-4.4: the party fights before it loots, whatever chest it names.
+        (DungeonRun run, GeneratedDungeon dungeon) = Room("Hz...");
+        run.MoveHero(Direction.East, dungeon, MobRules.Default, Combat);
+        int turn = run.Turn;
+
+        Action act = () => run.OpenChest(Guid.NewGuid(), dungeon, Now);
+
+        act.Should().Throw<EncounterInProgressException>();
+        run.Turn.Should().Be(turn);
+        run.OpenedChests.Should().BeEmpty();
+    }
+
+    [Fact]
     public void RunWithoutHero_KeepsTheStubEvenInCombatMode()
     {
         (DungeonRun run, GeneratedDungeon dungeon) = Room(false, "H.z");

@@ -1,3 +1,4 @@
+using Dungeon.Domain.Enums;
 using Dungeon.Domain.ValueObjects;
 
 namespace Dungeon.Domain.Entities;
@@ -69,4 +70,39 @@ public sealed class RunParticipant
         CurrentHp = Math.Max(0, currentHp);
         CurrentMana = Math.Max(0, currentMana);
     }
+
+    /// <summary>The potion effects that would change something now: none when both gauges are full.</summary>
+    public IReadOnlyList<PotionEffectKind> UsefulEffects(HeroMaximums maximums)
+    {
+        List<PotionEffectKind> useful = [];
+        if (CurrentHp < maximums.Hp)
+        {
+            useful.Add(PotionEffectKind.RestoreHp);
+        }
+
+        if (CurrentMana < maximums.Mana)
+        {
+            useful.Add(PotionEffectKind.RestoreMana);
+        }
+
+        return useful;
+    }
+
+    internal void Drink(PotionEffect effect, HeroMaximums maximums)
+    {
+        if (effect.Kind == PotionEffectKind.RestoreHp)
+        {
+            CurrentHp = Restore(CurrentHp, effect, maximums.Hp);
+        }
+        else
+        {
+            CurrentMana = Restore(CurrentMana, effect, maximums.Mana);
+        }
+    }
+
+    /// <summary>A gauge already above the maximum of Player is left as it is, never lowered.</summary>
+    private static int? Restore(int? current, PotionEffect effect, int maximum) =>
+        current < maximum
+            ? (int)Math.Min(maximum, (long)current.Value + effect.Amount(maximum))
+            : current;
 }

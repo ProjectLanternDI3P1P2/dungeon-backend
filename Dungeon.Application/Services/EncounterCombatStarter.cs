@@ -50,7 +50,8 @@ public sealed class EncounterCombatStarter(
                         participant.CurrentMana,
                         // A run from before the roster stored player ids has none: Combat refuses
                         // the empty id and the encounter waits as failed, like any contract mismatch.
-                        participant.PlayerId ?? Guid.Empty
+                        participant.PlayerId
+                            ?? Guid.Empty
                     )),
             ],
             [
@@ -60,7 +61,8 @@ public sealed class EncounterCombatStarter(
                         : Array.Empty<CombatEncounterMonster>()
                 ),
                 .. encounter.MobElementIds.Select(id => new CombatEncounterMonster(id, false)),
-            ]
+            ],
+            run.DungeonLevel
         );
 
         try

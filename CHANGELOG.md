@@ -1,5 +1,29 @@
 # Changelog
 
+## [2.15.0](https://github.com/ProjectLanternDI3P1P2/dungeon-backend/compare/v2.14.0...v2.15.0) (2026-12-18)
+
+
+### Added
+
+* **dungeon:** let a hero drink a potion during the run ([ac2f6f3](https://github.com/ProjectLanternDI3P1P2/dungeon-backend/commit/ac2f6f3fdfecdb8f135bbb95b7641b58356025ad))
+* **dungeon:** let a hero drink a potion during the run ([86ea30a](https://github.com/ProjectLanternDI3P1P2/dungeon-backend/commit/86ea30a2e296c6a3ab73fe71545b6166a8cae0b4))
+
+## [2.14.0](https://github.com/ProjectLanternDI3P1P2/dungeon-backend/compare/v2.13.0...v2.14.0) (2026-12-18)
+
+
+### Added
+
+* **dungeon:** send the dungeon level to Combat ([14557b1](https://github.com/ProjectLanternDI3P1P2/dungeon-backend/commit/14557b1f63560233fdef23b050125bf932e59360))
+* **dungeon:** send the dungeon level to Combat ([d44bbd9](https://github.com/ProjectLanternDI3P1P2/dungeon-backend/commit/d44bbd9ad49a826a72597141967fe187a66c400e))
+
+## [2.13.0](https://github.com/ProjectLanternDI3P1P2/dungeon-backend/compare/v2.12.0...v2.13.0) (2026-12-17)
+
+
+### Added
+
+* **hero:** return the gender of the run heroes ([ae89e77](https://github.com/ProjectLanternDI3P1P2/dungeon-backend/commit/ae89e77a54100a0e0d59f12c73b8cb75ee23bc60))
+* **hero:** return the gender of the run heroes ([6e40be9](https://github.com/ProjectLanternDI3P1P2/dungeon-backend/commit/6e40be99725fea45f6b3d14b6f321159fd1422b5))
+
 ## [2.12.0](https://github.com/ProjectLanternDI3P1P2/dungeon-backend/compare/v2.11.0...v2.12.0) (2026-12-16)
 
 

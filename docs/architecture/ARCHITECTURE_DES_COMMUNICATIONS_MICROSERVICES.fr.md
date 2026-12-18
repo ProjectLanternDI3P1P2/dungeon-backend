@@ -237,7 +237,7 @@ sequenceDiagram
   D->>R: gRPC GenerateChestLoot(command_id, run, coffre, étage, difficulté)
   R->>R: Crée ou retrouve le loot idempotent
   R-->>D: Loot confirmé + items
-  D->>D: Marque le coffre ouvert dans la transaction
+  D->>D: Marque le coffre ouvert et enregistre ChestOpened dans l'outbox, même transaction
   D-->>F: 200 { run, loot }
 ```
 

@@ -43,7 +43,8 @@ public class MoveHeroCommandHandlerTests
             Dungeon.Domain.ValueObjects.EncounterRules.Stub,
             Mock.Of<Dungeon.Domain.Services.IClock>(clock =>
                 clock.UtcNow == DateTimeOffset.UnixEpoch
-            )
+            ),
+            Serilog.Core.Logger.None
         );
     }
 
@@ -63,7 +64,8 @@ public class MoveHeroCommandHandlerTests
             Dungeon.Domain.ValueObjects.EncounterRules.Stub,
             Mock.Of<Dungeon.Domain.Services.IClock>(clock =>
                 clock.UtcNow == DateTimeOffset.UnixEpoch
-            )
+            ),
+            Serilog.Core.Logger.None
         );
         Position centre = WalkToTheCentreOfTheStartRoom();
 

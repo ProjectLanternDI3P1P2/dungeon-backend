@@ -28,6 +28,7 @@ public sealed class CombatGrpcClient(
             RunId = request.RunId.ToString(),
             Floor = request.Floor,
             RoomId = request.RoomId,
+            DungeonLevel = request.DungeonLevel,
         };
         foreach (CombatEncounterHero hero in request.Heroes)
         {

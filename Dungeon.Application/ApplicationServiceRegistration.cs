@@ -20,6 +20,7 @@ public static class ApplicationServiceRegistration
 
         return services
             .AddValidatorsFromAssembly(assembly)
-            .AddScoped<Services.IEncounterCombatStarter, Services.EncounterCombatStarter>();
+            .AddScoped<Services.IEncounterCombatStarter, Services.EncounterCombatStarter>()
+            .AddScoped<Services.PartyPresenceReader>();
     }
 }

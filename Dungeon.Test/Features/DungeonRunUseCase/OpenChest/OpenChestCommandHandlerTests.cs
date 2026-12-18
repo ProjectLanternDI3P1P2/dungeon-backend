@@ -1,5 +1,4 @@
 using Dungeon.Application.Features.DungeonRunUseCase.OpenChest;
-using Dungeon.Application.Messaging;
 using Dungeon.Application.Models;
 using Dungeon.Application.Ports;
 using Dungeon.Domain.Entities;
@@ -18,7 +17,7 @@ namespace Dungeon.Test.Features.DungeonRunUseCase.OpenChest;
 public sealed class OpenChestCommandHandlerTests
 {
     private readonly Mock<IDungeonRunRepository> _dungeonRunRepositoryMock = new();
-    private readonly Mock<IMessagePublisher> _messagePublisherMock = new();
+    private readonly List<OutboxMessage> _outbox = [];
     private readonly Mock<IRewardClient> _rewardClientMock = new();
     private readonly Mock<IPlayerIdentityClient> _identity = new();
     private readonly Mock<IClock> _clockMock = new();
@@ -36,14 +35,20 @@ public sealed class OpenChestCommandHandlerTests
         _dungeonRunRepositoryMock
             .Setup(repository => repository.GetByIdAsync(_run.Id, It.IsAny<CancellationToken>()))
             .ReturnsAsync(_run);
+        _dungeonRunRepositoryMock
+            .Setup(repository =>
+                repository.TryRegisterCommandAsync(
+                    It.IsAny<DungeonCommandReceipt>(),
+                    It.IsAny<CancellationToken>()
+                )
+            )
+            .ReturnsAsync(true);
         _clockMock
             .SetupGet(clock => clock.UtcNow)
             .Returns(DateTimeOffset.Parse("2026-10-19T12:00:00Z"));
-        _messagePublisherMock
-            .Setup(publisher =>
-                publisher.PublishAsync(It.IsAny<MessageEnvelope>(), It.IsAny<CancellationToken>())
-            )
-            .Returns(Task.CompletedTask);
+        _dungeonRunRepositoryMock
+            .Setup(repository => repository.AddOutboxMessage(It.IsAny<OutboxMessage>()))
+            .Callback<OutboxMessage>(_outbox.Add);
         _rewardClientMock
             .Setup(client =>
                 client.GenerateChestLootAsync(
@@ -72,7 +77,6 @@ public sealed class OpenChestCommandHandlerTests
             _dungeonRunRepositoryMock.Object,
             new GeneratingDungeonProvider(),
             _clockMock.Object,
-            _messagePublisherMock.Object,
             _rewardClientMock.Object,
             _identity.Object
         );
@@ -96,7 +100,7 @@ public sealed class OpenChestCommandHandlerTests
         _rewardClientMock.Verify(
             client =>
                 client.GenerateChestLootAsync(
-                    _chest.Id,
+                    ChestRewardCause.For(_run.Id, 0, _chest.Id),
                     _run.Id,
                     _chest.Id,
                     1,
@@ -106,14 +110,8 @@ public sealed class OpenChestCommandHandlerTests
                 ),
             Times.Once
         );
-        _messagePublisherMock.Verify(
-            publisher =>
-                publisher.PublishAsync(
-                    It.Is<MessageEnvelope>(message => message.Type == "dungeon.chest.opened"),
-                    It.IsAny<CancellationToken>()
-                ),
-            Times.Once
-        );
+        // Saved in the outbox, so it leaves only once the opening is committed.
+        _outbox.Should().ContainSingle().Which.RoutingKey.Should().Be("dungeon.chest.opened.v1");
     }
 
     [Fact]
@@ -140,11 +138,7 @@ public sealed class OpenChestCommandHandlerTests
                 ),
             Times.Never
         );
-        _messagePublisherMock.Verify(
-            publisher =>
-                publisher.PublishAsync(It.IsAny<MessageEnvelope>(), It.IsAny<CancellationToken>()),
-            Times.Never
-        );
+        _outbox.Should().BeEmpty();
     }
 
     [Fact]
@@ -198,26 +192,162 @@ public sealed class OpenChestCommandHandlerTests
     }
 
     [Fact]
-    public async Task Handle_RetryingAnOpenedChest_IsIdempotent()
+    public async Task Handle_ChestAlreadyOpened_IsRefusedWithoutAskingRewardsAgain()
     {
+        // Arrange (AC-5.3)
         WalkTo(_chest.Position);
-        OpenChestCommand command = new(_run.Id, _chest.Id);
-
-        await _handler.Handle(command, TestContext.Current.CancellationToken);
+        await _handler.Handle(
+            new OpenChestCommand(_run.Id, _chest.Id),
+            TestContext.Current.CancellationToken
+        );
         int turn = _run.Turn;
-        await _handler.Handle(command, TestContext.Current.CancellationToken);
 
+        // Act
+        Func<Task> act = () =>
+            _handler.Handle(
+                new OpenChestCommand(_run.Id, _chest.Id, Guid.NewGuid()),
+                TestContext.Current.CancellationToken
+            );
+
+        // Assert
+        await act.Should().ThrowAsync<ChestAlreadyOpenedException>();
         _run.OpenedChests.Should().ContainSingle();
         _run.Turn.Should().Be(turn);
-        _messagePublisherMock.Verify(
-            publisher =>
-                publisher.PublishAsync(It.IsAny<MessageEnvelope>(), It.IsAny<CancellationToken>()),
-            Times.Once
-        );
+        VerifyRewardsCalled(Times.Once());
+        _outbox.Should().ContainSingle();
     }
 
     [Fact]
-    public async Task SecondParticipantOpensForTheirHeroAndCannotTakeAnotherPlayersLoot()
+    public async Task Handle_TwoOpenings_AreSerializedOnTheRunBeforeItIsRead()
+    {
+        // Arrange (AC-5.2): the lock comes before the read, so the second opener sees the first.
+        WalkTo(_chest.Position);
+        List<string> calls = [];
+        _dungeonRunRepositoryMock
+            .Setup(repository => repository.LockAsync(_run.Id, It.IsAny<CancellationToken>()))
+            .Callback(() => calls.Add("lock"))
+            .Returns(Task.CompletedTask);
+        _dungeonRunRepositoryMock
+            .Setup(repository => repository.GetByIdAsync(_run.Id, It.IsAny<CancellationToken>()))
+            .Callback(() => calls.Add("read"))
+            .ReturnsAsync(_run);
+
+        // Act
+        await _handler.Handle(
+            new OpenChestCommand(_run.Id, _chest.Id),
+            TestContext.Current.CancellationToken
+        );
+
+        // Assert
+        calls.Should().Equal("lock", "read");
+    }
+
+    [Fact]
+    public async Task Handle_RewardsUnavailable_FailsAndARetrySendsTheSameCauseKey()
+    {
+        // Arrange (AC-5.4)
+        WalkTo(_chest.Position);
+        List<Guid> causes = [];
+        _rewardClientMock
+            .Setup(client =>
+                client.GenerateChestLootAsync(
+                    It.IsAny<Guid>(),
+                    It.IsAny<Guid>(),
+                    It.IsAny<Guid>(),
+                    It.IsAny<int>(),
+                    It.IsAny<string>(),
+                    It.IsAny<Guid?>(),
+                    It.IsAny<CancellationToken>()
+                )
+            )
+            .Callback(
+                (Guid cause, Guid _, Guid _, int _, string _, Guid? _, CancellationToken _) =>
+                    causes.Add(cause)
+            )
+            .ThrowsAsync(new RewardsUnavailableException("Rewards is down."));
+
+        // Act: the transaction rolls the attempt back, the retry runs on a fresh run.
+        Func<Task> attempt = () =>
+            _handler.Handle(
+                new OpenChestCommand(_run.Id, _chest.Id, Guid.NewGuid()),
+                TestContext.Current.CancellationToken
+            );
+        await attempt.Should().ThrowAsync<RewardsUnavailableException>();
+        DungeonRun fresh = DungeonRun.Start(
+            _run.Id,
+            _run.GameSessionId,
+            _dungeon,
+            DateTimeOffset.UtcNow
+        );
+        WalkTo(_chest.Position, fresh);
+        _dungeonRunRepositoryMock
+            .Setup(repository => repository.GetByIdAsync(_run.Id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(fresh);
+        await attempt.Should().ThrowAsync<RewardsUnavailableException>();
+
+        // Assert: same key each time, distinct from another run on the same seed, no event.
+        causes.Should().HaveCount(2);
+        causes.Distinct().Should().ContainSingle();
+        causes[0].Should().NotBe(ChestRewardCause.For(Guid.NewGuid(), 0, _chest.Id));
+        _outbox.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Handle_ReplayOfAnAcceptedCommand_ReturnsTheLootWithoutOpeningAgain()
+    {
+        // Arrange: the first answer was lost, the client sends the same command again.
+        WalkTo(_chest.Position);
+        Guid commandId = Guid.NewGuid();
+        _dungeonRunRepositoryMock
+            .SetupSequence(repository =>
+                repository.TryRegisterCommandAsync(
+                    It.IsAny<DungeonCommandReceipt>(),
+                    It.IsAny<CancellationToken>()
+                )
+            )
+            .ReturnsAsync(true)
+            .ReturnsAsync(false);
+        OpenChestCommand command = new(_run.Id, _chest.Id, commandId);
+        await _handler.Handle(command, TestContext.Current.CancellationToken);
+        int turn = _run.Turn;
+
+        // Act
+        ChestLoot replayed = await _handler.Handle(command, TestContext.Current.CancellationToken);
+
+        // Assert
+        replayed.Items.Should().ContainSingle();
+        _run.Turn.Should().Be(turn);
+        _rewardClientMock.Verify(
+            client =>
+                client.GenerateChestLootAsync(
+                    ChestRewardCause.For(_run.Id, 0, _chest.Id),
+                    _run.Id,
+                    _chest.Id,
+                    1,
+                    "NORMAL",
+                    null,
+                    It.IsAny<CancellationToken>()
+                ),
+            Times.Exactly(2)
+        );
+        _outbox.Should().ContainSingle();
+    }
+
+    [Fact]
+    public void ChestRewardCause_IsAStableVersion8Uuid()
+    {
+        Guid runId = Guid.Parse("0f8fad5b-d9cb-469f-a165-70867728950e");
+        Guid chestId = Guid.Parse("7c9e6679-7425-40de-944b-e07fc1f90ae7");
+
+        Guid cause = ChestRewardCause.For(runId, 2, chestId);
+
+        cause.Should().Be(ChestRewardCause.For(runId, 2, chestId));
+        cause.Should().NotBe(ChestRewardCause.For(runId, 3, chestId));
+        cause.Version.Should().Be(8);
+    }
+
+    [Fact]
+    public async Task Handle_SecondParticipant_OpensForTheirHeroAndCannotTakeAnotherPlayersLoot()
     {
         Guid player = Guid.NewGuid();
         Guid hero = Guid.NewGuid();
@@ -228,10 +358,19 @@ public sealed class OpenChestCommandHandlerTests
         _identity
             .Setup(x => x.ResolvePlayerIdAsync("second", It.IsAny<CancellationToken>()))
             .ReturnsAsync(player);
-        var command = new OpenChestCommand(party.Id, _chest.Id, "second");
+        _dungeonRunRepositoryMock
+            .SetupSequence(repository =>
+                repository.TryRegisterCommandAsync(
+                    It.IsAny<DungeonCommandReceipt>(),
+                    It.IsAny<CancellationToken>()
+                )
+            )
+            .ReturnsAsync(true)
+            .ReturnsAsync(false);
+        var command = new OpenChestCommand(party.Id, _chest.Id, Guid.NewGuid(), "second");
         var generate = _rewardClientMock.Setup(x =>
             x.GenerateChestLootAsync(
-                _chest.Id,
+                ChestRewardCause.For(party.Id, 0, _chest.Id),
                 party.Id,
                 _chest.Id,
                 1,
@@ -242,8 +381,11 @@ public sealed class OpenChestCommandHandlerTests
         );
         var loot = new ChestLoot(Guid.NewGuid(), party.Id, _chest.Id, 1, "NORMAL", false, [], hero);
         generate.ReturnsAsync(loot);
+
         var own = await _handler.Handle(command, TestContext.Current.CancellationToken);
         own.OpenerHeroId.Should().Be(hero);
+
+        // The replay of the same command: Rewards says the loot went to another hero.
         generate.ReturnsAsync(loot with { OpenerHeroId = leaderHero, AlreadyGenerated = true });
         var reserved = await _handler.Handle(command, TestContext.Current.CancellationToken);
         reserved.OpenerHeroId.Should().BeNull();
@@ -253,15 +395,15 @@ public sealed class OpenChestCommandHandlerTests
     [Theory]
     [InlineData(null)]
     [InlineData("outsider")]
-    public async Task NonParticipantCannotOpenAChest(string? subject)
+    public async Task Handle_NonParticipant_CannotOpenAChest(string? subject)
     {
-        var party = PartyRun(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
+        DungeonRun party = PartyRun(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
         _identity
             .Setup(x => x.ResolvePlayerIdAsync("outsider", It.IsAny<CancellationToken>()))
             .ReturnsAsync(Guid.NewGuid());
         Func<Task> open = () =>
             _handler.Handle(
-                new OpenChestCommand(party.Id, _chest.Id, subject),
+                new OpenChestCommand(party.Id, _chest.Id, ExternalUserId: subject),
                 TestContext.Current.CancellationToken
             );
         await open.Should().ThrowAsync<NotRunParticipantException>();
@@ -284,10 +426,25 @@ public sealed class OpenChestCommandHandlerTests
         return party;
     }
 
+    private void VerifyRewardsCalled(Times times) =>
+        _rewardClientMock.Verify(
+            client =>
+                client.GenerateChestLootAsync(
+                    It.IsAny<Guid>(),
+                    It.IsAny<Guid>(),
+                    It.IsAny<Guid>(),
+                    It.IsAny<int>(),
+                    It.IsAny<string>(),
+                    It.IsAny<Guid?>(),
+                    It.IsAny<CancellationToken>()
+                ),
+            times
+        );
+
     /// <param name="player">The player whose hero walks; omitted: the first hero.</param>
     private void WalkTo(Position target, DungeonRun? party = null, Guid? player = null)
     {
-        var run = party ?? _run;
+        DungeonRun run = party ?? _run;
         DungeonFloor floor = _dungeon.Floors[run.CurrentFloor];
         Position from = player is { } id
             ? run.Participants.Single(member => member.PlayerId == id).Position

@@ -58,6 +58,7 @@ public sealed class EncounterCombatStarterTests
         started.Should().BeTrue();
         sent!.EncounterId.Should().Be(encounter.Id);
         sent.Floor.Should().Be(run.CurrentFloor + 1, "Combat counts floors from 1");
+        sent.DungeonLevel.Should().Be(3);
         sent.Heroes.Should().ContainSingle(hero => hero.HeroId == HeroId);
         sent.Monsters.Select(monster => monster.ElementId).Should().Equal(encounter.MobElementIds);
         _sender.Verify(sender =>
@@ -228,7 +229,8 @@ public sealed class EncounterCombatStarterTests
             dungeon,
             DateTimeOffset.UtcNow,
             party: party,
-            sandboxHeroIds: party is null ? [HeroId] : null
+            sandboxHeroIds: party is null ? [HeroId] : null,
+            dungeonLevel: 3
         );
         run.MoveHero(
             Direction.East,
