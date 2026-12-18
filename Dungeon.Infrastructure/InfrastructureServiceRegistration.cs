@@ -48,10 +48,9 @@ public static class InfrastructureServiceRegistration
         IConfiguration configuration
     )
     {
-        DungeonRunReservationOptions options =
-            configuration
-                .GetSection(DungeonRunReservationOptions.SectionName)
-                .Get<DungeonRunReservationOptions>()
+        DungeonRunReservationOptions options = configuration
+            .GetSection(DungeonRunReservationOptions.SectionName)
+            .Get<DungeonRunReservationOptions>()
             ?? new DungeonRunReservationOptions();
         options.Validate();
 

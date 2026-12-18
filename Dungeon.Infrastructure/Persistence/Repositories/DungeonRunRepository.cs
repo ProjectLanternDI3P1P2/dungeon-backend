@@ -82,8 +82,8 @@ public sealed class DungeonRunRepository(DungeonDbContext dbContext) : IDungeonR
             .Database.SqlQuery<Guid>(
                 $"""
                 UPDATE "DungeonRuns" SET "Status" = {abandoned}
-                WHERE "Id" IN (
-                    SELECT "Id" FROM "DungeonRuns"
+                WHERE "DungeonRunId" IN (
+                    SELECT "DungeonRunId" FROM "DungeonRuns"
                     WHERE "Status" = {active}
                       AND "ConfirmedAt" IS NULL
                       AND "ReservedUntil" <= {now}
@@ -93,7 +93,7 @@ public sealed class DungeonRunRepository(DungeonDbContext dbContext) : IDungeonR
                 )
                 AND "Status" = {active}
                 AND "ConfirmedAt" IS NULL
-                RETURNING "Id" AS "Value"
+                RETURNING "DungeonRunId" AS "Value"
                 """
             )
             .ToListAsync(cancellationToken);
