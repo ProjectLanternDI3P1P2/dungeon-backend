@@ -2,6 +2,7 @@ using Dungeon.Application.Messaging;
 using Dungeon.Application.Models;
 using Dungeon.Application.Ports;
 using Dungeon.Domain.Entities;
+using Dungeon.Domain.Exceptions;
 using Dungeon.Domain.Repositories;
 using Dungeon.Domain.Services;
 using MediatR;
@@ -13,7 +14,8 @@ public sealed class OpenChestCommandHandler(
     IDungeonProvider dungeonProvider,
     IClock clock,
     IMessagePublisher messagePublisher,
-    IRewardClient rewardClient
+    IRewardClient rewardClient,
+    IPlayerIdentityClient playerIdentity
 ) : IRequestHandler<OpenChestCommand, ChestLoot>
 {
     // TODO: derive this from the dungeon run once its difficulty is modelled.
@@ -28,6 +30,25 @@ public sealed class OpenChestCommandHandler(
             request.RunId,
             cancellationToken
         );
+        Guid? heroId = null;
+        if (run.HasRoster)
+        {
+            if (
+                string.IsNullOrWhiteSpace(request.ExternalUserId)
+                || await playerIdentity.ResolvePlayerIdAsync(
+                    request.ExternalUserId,
+                    cancellationToken
+                )
+                    is not { } playerId
+            )
+                throw new NotRunParticipantException(run.Id);
+
+            var matches = run.Participants.Where(member => member.PlayerId == playerId).ToArray();
+            if (matches.Length != 1)
+                throw new NotRunParticipantException(run.Id);
+            heroId = matches[0].HeroId;
+        }
+
         DateTimeOffset openedAt = clock.UtcNow;
 
         bool opened = run.OpenChest(request.ElementId, dungeonProvider.Get(run), openedAt);
@@ -39,6 +60,7 @@ public sealed class OpenChestCommandHandler(
             rewardFloor,
             // Dungeon runs do not expose a difficulty yet; Rewards' local table uses NORMAL.
             DefaultRewardDifficulty,
+            heroId,
             cancellationToken
         );
 
@@ -60,6 +82,11 @@ public sealed class OpenChestCommandHandler(
             );
         }
 
-        return loot;
+        // Never offer another participant's hero as a target for a claim.
+        return loot with
+        {
+            OpenerHeroId = heroId == loot.OpenerHeroId ? heroId : null,
+            ReservedForAnotherHero = loot.OpenerHeroId.HasValue && heroId != loot.OpenerHeroId,
+        };
     }
 }

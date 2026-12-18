@@ -54,7 +54,8 @@ public sealed class EncounterCombatStarter(
                         : Array.Empty<CombatEncounterMonster>()
                 ),
                 .. encounter.MobElementIds.Select(id => new CombatEncounterMonster(id, false)),
-            ]
+            ],
+            run.DungeonLevel
         );
 
         try

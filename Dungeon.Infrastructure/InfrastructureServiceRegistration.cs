@@ -26,8 +26,9 @@ public static class InfrastructureServiceRegistration
         bool isDevelopment = false
     )
     {
-        DatabaseOptions databaseOptions =
-            configuration.GetSection(DatabaseOptions.SectionName).Get<DatabaseOptions>()
+        DatabaseOptions databaseOptions = configuration
+            .GetSection(DatabaseOptions.SectionName)
+            .Get<DatabaseOptions>()
             ?? new DatabaseOptions();
 
         return services
@@ -76,10 +77,9 @@ public static class InfrastructureServiceRegistration
         bool isDevelopment
     )
     {
-        DungeonGenerationOptions options =
-            configuration
-                .GetSection(DungeonGenerationOptions.SectionName)
-                .Get<DungeonGenerationOptions>()
+        DungeonGenerationOptions options = configuration
+            .GetSection(DungeonGenerationOptions.SectionName)
+            .Get<DungeonGenerationOptions>()
             ?? new DungeonGenerationOptions();
 
         // Built here so that an impossible configuration (0 floors, 3 rooms...) stops the
@@ -141,8 +141,7 @@ public static class InfrastructureServiceRegistration
 
     private static string GetConnectionString(DatabaseOptions databaseOptions)
     {
-        string connectionString =
-            databaseOptions.DefaultConnection
+        string connectionString = databaseOptions.DefaultConnection
             ?? throw new InvalidOperationException(
                 "ConnectionStrings:DefaultConnection is missing in the configuration."
             );

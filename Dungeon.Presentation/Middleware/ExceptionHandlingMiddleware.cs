@@ -37,6 +37,14 @@ public sealed class ExceptionHandlingMiddleware(ILogger logger, IHostEnvironment
                 StatusCodes.Status422UnprocessableEntity
             );
         }
+        catch (NotRunParticipantException exception)
+        {
+            await WriteProblemAsync(
+                context,
+                new ProblemDetails { Title = "Not a participant", Detail = exception.Message },
+                StatusCodes.Status403Forbidden
+            );
+        }
         catch (DomainException exception)
         {
             logger.Warning(exception, "Business rule refused the operation");

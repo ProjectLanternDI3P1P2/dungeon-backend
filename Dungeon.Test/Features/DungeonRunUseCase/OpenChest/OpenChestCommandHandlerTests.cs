@@ -20,6 +20,7 @@ public sealed class OpenChestCommandHandlerTests
     private readonly Mock<IDungeonRunRepository> _dungeonRunRepositoryMock = new();
     private readonly Mock<IMessagePublisher> _messagePublisherMock = new();
     private readonly Mock<IRewardClient> _rewardClientMock = new();
+    private readonly Mock<IPlayerIdentityClient> _identity = new();
     private readonly Mock<IClock> _clockMock = new();
     private readonly GeneratedDungeon _dungeon = DungeonTestData.Generate(
         DungeonTestData.ReferenceSeed
@@ -51,6 +52,7 @@ public sealed class OpenChestCommandHandlerTests
                     It.IsAny<Guid>(),
                     It.IsAny<int>(),
                     It.IsAny<string>(),
+                    It.IsAny<Guid?>(),
                     It.IsAny<CancellationToken>()
                 )
             )
@@ -71,7 +73,8 @@ public sealed class OpenChestCommandHandlerTests
             new GeneratingDungeonProvider(),
             _clockMock.Object,
             _messagePublisherMock.Object,
-            _rewardClientMock.Object
+            _rewardClientMock.Object,
+            _identity.Object
         );
     }
 
@@ -98,6 +101,7 @@ public sealed class OpenChestCommandHandlerTests
                     _chest.Id,
                     1,
                     "NORMAL",
+                    null,
                     It.IsAny<CancellationToken>()
                 ),
             Times.Once
@@ -131,6 +135,7 @@ public sealed class OpenChestCommandHandlerTests
                     It.IsAny<Guid>(),
                     It.IsAny<int>(),
                     It.IsAny<string>(),
+                    It.IsAny<Guid?>(),
                     It.IsAny<CancellationToken>()
                 ),
             Times.Never
@@ -211,12 +216,80 @@ public sealed class OpenChestCommandHandlerTests
         );
     }
 
-    private void WalkTo(Position target)
+    [Fact]
+    public async Task SecondParticipantOpensForTheirHeroAndCannotTakeAnotherPlayersLoot()
     {
-        DungeonFloor floor = _dungeon.Floors[_run.CurrentFloor];
-        foreach (Direction direction in DungeonTestData.FindPath(floor, _run.HeroPosition, target)!)
+        Guid player = Guid.NewGuid();
+        Guid hero = Guid.NewGuid();
+        Guid leaderHero = Guid.NewGuid();
+        var party = PartyRun(player, hero, leaderHero);
+        WalkTo(_chest.Position, party);
+        _identity
+            .Setup(x => x.ResolvePlayerIdAsync("second", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(player);
+        var command = new OpenChestCommand(party.Id, _chest.Id, "second");
+        var generate = _rewardClientMock.Setup(x =>
+            x.GenerateChestLootAsync(
+                _chest.Id,
+                party.Id,
+                _chest.Id,
+                1,
+                "NORMAL",
+                hero,
+                It.IsAny<CancellationToken>()
+            )
+        );
+        var loot = new ChestLoot(Guid.NewGuid(), party.Id, _chest.Id, 1, "NORMAL", false, [], hero);
+        generate.ReturnsAsync(loot);
+        var own = await _handler.Handle(command, TestContext.Current.CancellationToken);
+        own.OpenerHeroId.Should().Be(hero);
+        generate.ReturnsAsync(loot with { OpenerHeroId = leaderHero, AlreadyGenerated = true });
+        var reserved = await _handler.Handle(command, TestContext.Current.CancellationToken);
+        reserved.OpenerHeroId.Should().BeNull();
+        reserved.ReservedForAnotherHero.Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("outsider")]
+    public async Task NonParticipantCannotOpenAChest(string? subject)
+    {
+        var party = PartyRun(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
+        _identity
+            .Setup(x => x.ResolvePlayerIdAsync("outsider", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Guid.NewGuid());
+        Func<Task> open = () =>
+            _handler.Handle(
+                new OpenChestCommand(party.Id, _chest.Id, subject),
+                TestContext.Current.CancellationToken
+            );
+        await open.Should().ThrowAsync<NotRunParticipantException>();
+        party.OpenedChests.Should().BeEmpty();
+        _rewardClientMock.VerifyNoOtherCalls();
+    }
+
+    private DungeonRun PartyRun(Guid player, Guid hero, Guid leaderHero)
+    {
+        var party = DungeonRun.Start(
+            Guid.NewGuid(),
+            Guid.NewGuid(),
+            _dungeon,
+            DateTimeOffset.UtcNow,
+            [new PartyMember(Guid.NewGuid(), leaderHero), new PartyMember(player, hero)]
+        );
+        _dungeonRunRepositoryMock
+            .Setup(x => x.GetByIdAsync(party.Id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(party);
+        return party;
+    }
+
+    private void WalkTo(Position target, DungeonRun? party = null)
+    {
+        var run = party ?? _run;
+        DungeonFloor floor = _dungeon.Floors[run.CurrentFloor];
+        foreach (Direction direction in DungeonTestData.FindPath(floor, run.HeroPosition, target)!)
         {
-            _run.MoveHero(direction, _dungeon, MobRules.Default);
+            run.MoveHero(direction, _dungeon, MobRules.Default);
         }
     }
 }

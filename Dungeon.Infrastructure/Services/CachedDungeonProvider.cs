@@ -26,15 +26,12 @@ public sealed class CachedDungeonProvider(DungeonGenerator dungeonGenerator)
     {
         var key = (seed, settings.RoomCount, settings.FloorCount, generatorVersion);
 
-        return _cache.GetOrCreate(
-            key,
-            entry =>
-            {
-                entry.Size = 1;
-                entry.SlidingExpiration = SlidingExpiration;
-                return dungeonGenerator.Generate(seed, settings, generatorVersion);
-            }
-        )!;
+        return _cache.GetOrCreate(key, entry =>
+        {
+            entry.Size = 1;
+            entry.SlidingExpiration = SlidingExpiration;
+            return dungeonGenerator.Generate(seed, settings, generatorVersion);
+        })!;
     }
 
     public void Dispose()

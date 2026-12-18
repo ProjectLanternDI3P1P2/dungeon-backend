@@ -31,13 +31,17 @@ public class PlayerHeroGrpcClientTests
         // Arrange
         Guid heroId = Guid.NewGuid();
         Answer(
-            new HeroAppearanceReply
-            {
-                HeroId = heroId.ToString(),
-                SkinTone = 4,
-                HairStyle = "dap1",
-                HairColor = 7,
-            }
+            Snapshot(
+                heroId,
+                "mage",
+                new HeroAppearanceReply
+                {
+                    SkinTone = 4,
+                    HairStyle = "dap1",
+                    HairColor = 7,
+                    Gender = "male",
+                }
+            )
         );
 
         // Act
@@ -47,10 +51,10 @@ public class PlayerHeroGrpcClientTests
         );
 
         // Assert
-        appearance.Should().Be(new HeroAppearance(4, "dap1", 7));
+        appearance.Should().Be(new HeroAppearance(4, "dap1", 7, "mage", "male"));
         _serviceMock.Verify(service =>
-            service.GetHeroAppearanceAsync(
-                It.Is<GetHeroAppearanceRequest>(request => request.HeroId == heroId.ToString()),
+            service.GetCombatantSnapshotAsync(
+                It.Is<GetCombatantSnapshotRequest>(request => request.HeroId == heroId.ToString()),
                 It.IsAny<CallOptions>()
             )
         );
@@ -59,15 +63,15 @@ public class PlayerHeroGrpcClientTests
     [Fact]
     public async Task GetAppearanceAsync_BaldHero_HasNoHairColor()
     {
-        // Arrange: Player leaves hair_color absent for a bald hero.
+        // Arrange: Player leaves hair_color absent for a bald hero, and the gender empty when it
+        // is older than that field.
         Guid heroId = Guid.NewGuid();
         Answer(
-            new HeroAppearanceReply
-            {
-                HeroId = heroId.ToString(),
-                SkinTone = 2,
-                HairStyle = "bald",
-            }
+            Snapshot(
+                heroId,
+                "warrior",
+                new HeroAppearanceReply { SkinTone = 2, HairStyle = "bald" }
+            )
         );
 
         // Act
@@ -77,7 +81,7 @@ public class PlayerHeroGrpcClientTests
         );
 
         // Assert
-        appearance.Should().Be(new HeroAppearance(2, "bald", null));
+        appearance.Should().Be(new HeroAppearance(2, "bald", null, "warrior"));
     }
 
     [Theory]
@@ -101,11 +105,13 @@ public class PlayerHeroGrpcClientTests
     }
 
     [Theory]
-    [InlineData("another-hero", 3, "bob1")]
-    [InlineData(null, 0, "bob1")]
-    [InlineData(null, 3, "")]
+    [InlineData("another-hero", "mage", 3, "bob1")]
+    [InlineData(null, "", 3, "bob1")]
+    [InlineData(null, "mage", 0, "bob1")]
+    [InlineData(null, "mage", 3, "")]
     public async Task GetAppearanceAsync_MalformedReply_ReturnsNull(
         string? repliedHeroId,
+        string classCode,
         int skinTone,
         string hairStyle
     )
@@ -113,14 +119,35 @@ public class PlayerHeroGrpcClientTests
         // Arrange: null stands for the requested hero's own id.
         Guid heroId = Guid.NewGuid();
         Answer(
-            new HeroAppearanceReply
+            new CombatantSnapshotReply
             {
                 HeroId = repliedHeroId ?? heroId.ToString(),
-                SkinTone = skinTone,
-                HairStyle = hairStyle,
-                HairColor = 1,
+                ClassCode = classCode,
+                Appearance = new HeroAppearanceReply
+                {
+                    SkinTone = skinTone,
+                    HairStyle = hairStyle,
+                    HairColor = 1,
+                },
             }
         );
+
+        // Act
+        HeroAppearance? appearance = await _client.GetAppearanceAsync(
+            heroId,
+            TestContext.Current.CancellationToken
+        );
+
+        // Assert
+        appearance.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task GetAppearanceAsync_SnapshotWithoutAppearance_ReturnsNull()
+    {
+        // Arrange
+        Guid heroId = Guid.NewGuid();
+        Answer(Snapshot(heroId, "mage", null));
 
         // Act
         HeroAppearance? appearance = await _client.GetAppearanceAsync(
@@ -147,21 +174,33 @@ public class PlayerHeroGrpcClientTests
         await act.Should().ThrowAsync<RpcException>();
     }
 
-    private void Answer(HeroAppearanceReply reply) => Setup(Task.FromResult(reply));
+    private static CombatantSnapshotReply Snapshot(
+        Guid heroId,
+        string classCode,
+        HeroAppearanceReply? appearance
+    ) =>
+        new()
+        {
+            HeroId = heroId.ToString(),
+            ClassCode = classCode,
+            Appearance = appearance,
+        };
+
+    private void Answer(CombatantSnapshotReply reply) => Setup(Task.FromResult(reply));
 
     private void Fail(RpcException exception) =>
-        Setup(Task.FromException<HeroAppearanceReply>(exception));
+        Setup(Task.FromException<CombatantSnapshotReply>(exception));
 
-    private void Setup(Task<HeroAppearanceReply> response) =>
+    private void Setup(Task<CombatantSnapshotReply> response) =>
         _serviceMock
             .Setup(service =>
-                service.GetHeroAppearanceAsync(
-                    It.IsAny<GetHeroAppearanceRequest>(),
+                service.GetCombatantSnapshotAsync(
+                    It.IsAny<GetCombatantSnapshotRequest>(),
                     It.IsAny<CallOptions>()
                 )
             )
             .Returns(
-                new AsyncUnaryCall<HeroAppearanceReply>(
+                new AsyncUnaryCall<CombatantSnapshotReply>(
                     response,
                     Task.FromResult(new Metadata()),
                     () => Status.DefaultSuccess,

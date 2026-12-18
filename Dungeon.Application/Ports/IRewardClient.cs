@@ -11,6 +11,7 @@ public interface IRewardClient
         Guid chestId,
         int floor,
         string difficulty,
+        Guid? openerHeroId,
         CancellationToken cancellationToken
     );
 }

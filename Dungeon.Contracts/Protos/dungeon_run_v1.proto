@@ -26,6 +26,19 @@ service DungeonRunService {
   // - FAILED_PRECONDITION when a hero of the party is already in an active run;
   // - ALREADY_EXISTS when command_id already started the run of another game session.
   rpc CreateDungeonRun (CreateDungeonRunRequest) returns (CreateDungeonRunResponse);
+
+  // Player authorizes the session creator before calling. Retrying an abandoned run
+  // returns the same result; a won or lost run is never overwritten.
+  rpc AbandonDungeonRun (AbandonDungeonRunRequest) returns (AbandonDungeonRunResponse);
+}
+
+message AbandonDungeonRunRequest {
+  string game_session_id = 1;
+  string run_id = 2;
+}
+
+message AbandonDungeonRunResponse {
+  bool abandoned = 1;
 }
 
 message CreateDungeonRunRequest {
@@ -49,11 +62,12 @@ message CreateDungeonRunRequest {
   // supplied. An omitted level from older callers means 1.
   optional int32 dungeon_level = 5;
 
-  // RFC 4122 textual UUID of the player who asked to start the run.
+  // Required on every call, including retries. RFC 4122 textual UUID of
+  // the authenticated player who requested the start.
   string requested_by_player_id = 6;
 
-  // RFC 4122 textual UUID of the creator of the game session: only the creator
-  // starts its run.
+  // Required on every call. RFC 4122 textual UUID of the session creator
+  // from Player's persisted session. Must equal requested_by_player_id.
   string creator_player_id = 7;
 }
 

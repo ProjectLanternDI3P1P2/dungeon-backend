@@ -56,51 +56,48 @@ public sealed class DungeonHub(
 
     public async Task<DungeonCommandResult> JoinDungeon(JoinDungeonRequest request)
     {
-        Guid? playerId = GetPlayerId();
+        string? userId = GetUserId();
         using IDisposable dungeonScope = LogContext.PushProperty("DungeonId", request.DungeonId);
-        using IDisposable playerScope = LogContext.PushProperty("PlayerId", playerId);
+        using IDisposable userScope = LogContext.PushProperty("UserId", userId);
         logger.Information(
-            "Connection {ConnectionId} of player {PlayerId} joins dungeon run {DungeonId}.",
+            "Connection {ConnectionId} of user {UserId} joins dungeon run {DungeonId}.",
             Context.ConnectionId,
-            playerId,
+            userId,
             request.DungeonId
         );
 
-        return await RefuseOnErrorAsync(
-            commandId: null,
-            async () =>
-            {
-                // Before any state is read: a refused player learns nothing about the run.
-                await mediator.Send(
-                    new AuthorizeDungeonRunAccessQuery(
-                        request.DungeonId,
-                        playerId,
-                        options.Value.AllowRunsWithoutRoster
-                    ),
-                    Context.ConnectionAborted
-                );
-                // The first member of the party who joins confirms the reserved run: the
-                // client knows the run only from Player's answer, sent once Player committed
-                // its game session. Refused when the reservation expired first.
-                await mediator.Send(
-                    new ConfirmDungeonRunReservationCommand(request.DungeonId),
-                    Context.ConnectionAborted
-                );
-                // A fight left pending or failed (Combat was down) is asked again on reconnect.
-                (GetDungeonRunByIdResult snapshot, _) = await ReadSnapshotStartingPendingFightAsync(
-                    request.DungeonId
-                );
-                // Only once the run is known, so that a refused join leaves no group behind.
-                // The group name is built here from the run, never sent by the client.
-                await Groups.AddToGroupAsync(
-                    Context.ConnectionId,
-                    GroupName(request.DungeonId),
-                    Context.ConnectionAborted
-                );
-                JoinedRuns.Add(request.DungeonId);
-                return DungeonCommandResult.Accept(null, snapshot);
-            }
-        );
+        return await RefuseOnErrorAsync(commandId: null, async () =>
+        {
+            // Before any state is read: a refused player learns nothing about the run.
+            await mediator.Send(
+                new AuthorizeDungeonRunAccessQuery(
+                    request.DungeonId,
+                    userId,
+                    options.Value.AllowRunsWithoutRoster
+                ),
+                Context.ConnectionAborted
+            );
+            // The first member of the party who joins confirms the reserved run: the
+            // client knows the run only from Player's answer, sent once Player committed
+            // its game session. Refused when the reservation expired first.
+            await mediator.Send(
+                new ConfirmDungeonRunReservationCommand(request.DungeonId),
+                Context.ConnectionAborted
+            );
+            // A fight left pending or failed (Combat was down) is asked again on reconnect.
+            (GetDungeonRunByIdResult snapshot, _) = await ReadSnapshotStartingPendingFightAsync(
+                request.DungeonId
+            );
+            // Only once the run is known, so that a refused join leaves no group behind.
+            // The group name is built here from the run, never sent by the client.
+            await Groups.AddToGroupAsync(
+                Context.ConnectionId,
+                GroupName(request.DungeonId),
+                Context.ConnectionAborted
+            );
+            JoinedRuns.Add(request.DungeonId);
+            return DungeonCommandResult.Accept(null, snapshot);
+        });
     }
 
     public Task<DungeonCommandResult> MoveHero(MoveHeroRequest request)
@@ -190,7 +187,7 @@ public sealed class DungeonHub(
 
         using IDisposable commandScope = LogContext.PushProperty("CommandId", commandId);
         using IDisposable dungeonScope = LogContext.PushProperty("DungeonId", dungeonId);
-        using IDisposable playerScope = LogContext.PushProperty("PlayerId", GetPlayerId());
+        using IDisposable userScope = LogContext.PushProperty("UserId", GetUserId());
 
         // Joining authorized the connection for this run only: a command naming another run,
         // even one the player belongs to, is refused before it reaches the run.
@@ -209,25 +206,22 @@ public sealed class DungeonHub(
             );
         }
 
-        return await RefuseOnErrorAsync(
-            commandId,
-            async () =>
+        return await RefuseOnErrorAsync(commandId, async () =>
+        {
+            bool shouldBroadcast =
+                command is null || await mediator.Send(command, Context.ConnectionAborted);
+
+            // Combat still runs after commit. A replay can recover an encounter whose
+            // original request was interrupted between commit and the call to Combat.
+            (GetDungeonRunByIdResult snapshot, bool attemptedCombat) =
+                await ReadSnapshotStartingPendingFightAsync(dungeonId);
+            if (shouldBroadcast || attemptedCombat)
             {
-                bool shouldBroadcast =
-                    command is null || await mediator.Send(command, Context.ConnectionAborted);
-
-                // Combat still runs after commit. A replay can recover an encounter whose
-                // original request was interrupted between commit and the call to Combat.
-                (GetDungeonRunByIdResult snapshot, bool attemptedCombat) =
-                    await ReadSnapshotStartingPendingFightAsync(dungeonId);
-                if (shouldBroadcast || attemptedCombat)
-                {
-                    await Clients.Group(GroupName(dungeonId)).DungeonStateChanged(snapshot);
-                }
-
-                return DungeonCommandResult.Accept(commandId, snapshot);
+                await Clients.Group(GroupName(dungeonId)).DungeonStateChanged(snapshot);
             }
-        );
+
+            return DungeonCommandResult.Accept(commandId, snapshot);
+        });
     }
 
     /// <summary>
@@ -341,12 +335,13 @@ public sealed class DungeonHub(
 
     private string? GetUserId()
     {
-        string? userId = Context.GetHttpContext()?.Request.Headers[UserIdHeader];
+        string? userId = Context
+            .GetHttpContext()
+            ?.Request.Headers[UserIdHeader]
+            .FirstOrDefault()
+            ?.Trim();
         return string.IsNullOrWhiteSpace(userId) ? null : userId;
     }
-
-    /// <summary>The player of the connection; null without a valid <c>X-User-Id</c>.</summary>
-    private Guid? GetPlayerId() => Guid.TryParse(GetUserId(), out Guid id) ? id : null;
 
     private HashSet<Guid> JoinedRuns
     {

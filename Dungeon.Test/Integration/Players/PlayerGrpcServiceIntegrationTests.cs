@@ -36,8 +36,8 @@ public sealed class PlayerGrpcServiceIntegrationTests : IAsyncLifetime
     [Fact]
     public async Task GetPlayer_ExistingPlayer_ReturnsContractResponse()
     {
-        TestServer server =
-            factory?.Server ?? throw new InvalidOperationException("Fixture not initialized.");
+        TestServer server = factory?.Server
+            ?? throw new InvalidOperationException("Fixture not initialized.");
         channel = GrpcChannel.ForAddress(
             "http://localhost",
             new GrpcChannelOptions { HttpHandler = server.CreateHandler() }

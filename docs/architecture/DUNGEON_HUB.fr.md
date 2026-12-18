@@ -24,7 +24,7 @@ ce qui n'est le cas qu'en `Development`.
 | Route | `/hubs/dungeons` (via Traefik en WSS ; en local `http://localhost:8080/hubs/dungeons`) |
 | Transport | WebSocket (fallback SSE / long polling géré par le client SignalR) |
 | Protocole | JSON, propriétés en camelCase, `Guid` en texte |
-| Identité | `X-User-Id` injecté par Traefik (ADR-GLOB-004) : le joueur doit être dans le roster du run pour le rejoindre |
+| Identité | `X-User-Id` injecté par Traefik (ADR-GLOB-004), résolu via `PlayerIdentityService/ResolvePlayerId` en identifiant Player interne avant de vérifier le roster |
 
 ```ts
 import * as signalR from "@microsoft/signalr";
@@ -52,7 +52,7 @@ d'erreur métier : un refus est une réponse `accepted: false`.
 
 | Méthode | Paramètre | Effet |
 | --- | --- | --- |
-| `JoinDungeon` | `{ dungeonId }` | Vérifie que le joueur (`X-User-Id`) est dans le roster, confirme le run s'il est encore réservé (ADR-0038), puis rejoint le groupe `dungeon:{dungeonId}` et renvoie le snapshot courant. Refusé (`forbidden`, sans snapshot) sinon. Rappeler pour se resynchroniser (après reconnexion, conflit, etc.). Obligatoire avant toute commande : une connexion n'envoie des commandes qu'aux runs qu'elle a rejoints. |
+| `JoinDungeon` | `{ dungeonId }` | Résout l'identité authentifiée et vérifie que le joueur est dans le roster, confirme le run s'il est encore réservé (ADR-0038), puis rejoint le groupe `dungeon:{dungeonId}` et renvoie le snapshot courant. Refusé (`forbidden`, sans snapshot) si l'identité est inconnue ou hors du roster, ou si la réservation a expiré. Rappeler pour se resynchroniser (après reconnexion, conflit, etc.). Obligatoire avant toute commande : une connexion n'envoie des commandes qu'aux runs qu'elle a rejoints. |
 | `MoveHero` | `{ commandId, dungeonId, direction }` | Une tuile, un tour, puis le tour des mobs. `direction` : `north`, `east`, `south`, `west`. Entrer dans la grille ouverte de la salle du boss fait descendre à l'étage suivant. |
 | `RetryEncounter` | `{ commandId, dungeonId }` | Redemande à Combat le combat d'une rencontre `pending` ou `failed`, avec la **même** clé d'idempotence (jamais un second combat). `JoinDungeon` relance aussi une rencontre en attente. |
 | `SpawnMob` | `{ commandId, dungeonId, kind, x, y }` | **Debug.** Pose un mob (`zombie`, `mage`, `goblin`, `bat`) sur une case libre de la salle. Refusé (`refused`) hors de l'environnement `Development`, puis hors du bac à sable : en `Development` seulement, la seed réservée `0000000SANDBX` génère deux salles nues reliées par un couloir, sans élément ; ailleurs, c'est une seed ordinaire. Les mobs ne jouent pas au spawn mais au prochain déplacement du héros. |
@@ -202,10 +202,10 @@ les mobs engagés. `combatEnabled` : un contact ouvre un vrai combat (mode
 | --- | --- | --- |
 | Front | `JoinDungeon`, `MoveHero`, écoute `DungeonStateChanged` | SignalR `/hubs/dungeons` |
 | Front | Carte d'un étage | REST `GET /api/v1/dungeons/{seed}/map` |
-| Front | Apparence des héros, au chargement du run | REST `GET /api/v1/dungeon-runs/{runId}/heroes` |
+| Front | Classe et apparence des héros, au chargement du run | REST `GET /api/v1/dungeon-runs/{runId}/heroes` |
 | Front | Ouvrir un coffre → `{ run, loot }` | REST `POST /api/v1/dungeon-runs/{runId}/chests/{elementId}/open` |
 | Player | Démarrer le run d'une `GameSession` → `runId` à transmettre au client | gRPC `DungeonRunService/CreateDungeonRun` ([Dungeon.Contracts](../../Dungeon.Contracts/README.md)) |
-| Dungeon → Player | Lire l'apparence d'un héros du run | gRPC `PlayerHeroService/GetHeroAppearance` (`Player.Contracts` ≥ 5.0.0) |
+| Dungeon → Player | Lire la classe et l'apparence d'un héros du run, comme Combat | gRPC `PlayerHeroService/GetCombatantSnapshot` (`Player.Contracts` ≥ 6.0.0) |
 | Combat | Issue d'un combat ouvert par Dungeon (`won` / `lost` / `fled`, PV/mana, mobs vaincus) | gRPC `DungeonCombatService/ReportCombatResult`, idempotent. Diffuse `DungeonStateChanged` aux joueurs. En mode `Stub`, le boss reste vaincu par le REST provisoire `POST /api/v1/dungeon-runs/{runId}/boss-defeats` (refusé en mode `Combat`). |
 | Dungeon → Combat | Ouvrir le combat d'une rencontre (pack 1..N ou boss) | gRPC `CombatService/CreateCombat`, clé = id de la rencontre, appelé après le commit. |
 
@@ -231,4 +231,3 @@ sequenceDiagram
 
 - Orchestration des combats de salle ; l'ouverture des coffres passe déjà par
   l'API HTTP Dungeon puis par `GenerateChestLoot` en gRPC vers Reward.
-- gRPC `AbandonDungeonRun`.

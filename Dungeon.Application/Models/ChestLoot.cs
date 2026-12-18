@@ -8,7 +8,10 @@ public sealed record ChestLoot(
     int Floor,
     string Difficulty,
     bool AlreadyGenerated,
-    IReadOnlyList<ChestLootItem> Items
+    IReadOnlyList<ChestLootItem> Items,
+    Guid? OpenerHeroId = null,
+    bool AlreadyClaimed = false,
+    bool ReservedForAnotherHero = false
 );
 
 /// <summary>One catalogue item selected by Rewards for a chest.</summary>

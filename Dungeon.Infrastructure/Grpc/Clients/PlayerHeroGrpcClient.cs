@@ -10,9 +10,10 @@ using PlayerContracts::Player.Contracts.V1;
 namespace Dungeon.Infrastructure.Grpc.Clients;
 
 /// <summary>
-/// gRPC adapter reading a hero's appearance from Player (<c>PlayerHeroService</c>). Any
-/// failure is answered by null, never by an exception: an appearance is cosmetic, and a run
-/// must load even when Player cannot describe its heroes.
+/// gRPC adapter reading how a hero looks from Player (<c>PlayerHeroService</c>). It reads the
+/// same combatant snapshot as Combat, so that a hero has the same class and appearance in the
+/// dungeon and in a fight. Any failure is answered by null, never by an exception: an
+/// appearance is cosmetic, and a run must load even when Player cannot describe its heroes.
 /// </summary>
 public sealed class PlayerHeroGrpcClient(
     PlayerHeroService.PlayerHeroServiceClient client,
@@ -25,11 +26,11 @@ public sealed class PlayerHeroGrpcClient(
         CancellationToken cancellationToken
     )
     {
-        HeroAppearanceReply reply;
+        CombatantSnapshotReply reply;
         try
         {
-            reply = await client.GetHeroAppearanceAsync(
-                new GetHeroAppearanceRequest { HeroId = heroId.ToString() },
+            reply = await client.GetCombatantSnapshotAsync(
+                new GetCombatantSnapshotRequest { HeroId = heroId.ToString() },
                 new CallOptions(
                     deadline: DateTime.UtcNow.AddSeconds(options.Value.TimeoutSeconds),
                     cancellationToken: cancellationToken
@@ -59,19 +60,22 @@ public sealed class PlayerHeroGrpcClient(
         }
 
         return new HeroAppearance(
-            reply.SkinTone,
-            reply.HairStyle,
-            reply.HasHairColor ? reply.HairColor : null
+            reply.Appearance.SkinTone,
+            reply.Appearance.HairStyle,
+            reply.Appearance.HasHairColor ? reply.Appearance.HairColor : null,
+            reply.ClassCode,
+            string.IsNullOrWhiteSpace(reply.Appearance.Gender) ? null : reply.Appearance.Gender
         );
     }
 
     /// <summary>
     /// Only what Dungeon needs to pass the codes on: the reply is about this hero and names a
-    /// skin and a hair style. Whether a code exists in the catalogue is Player's rule.
+    /// class, a skin and a hair style. Whether a code exists in the catalogue is Player's rule.
     /// </summary>
-    private static bool IsUsable(HeroAppearanceReply reply, Guid heroId) =>
+    private static bool IsUsable(CombatantSnapshotReply reply, Guid heroId) =>
         Guid.TryParse(reply.HeroId, out Guid repliedHeroId)
         && repliedHeroId == heroId
-        && reply.SkinTone > 0
-        && !string.IsNullOrWhiteSpace(reply.HairStyle);
+        && !string.IsNullOrWhiteSpace(reply.ClassCode)
+        && reply.Appearance is { SkinTone: > 0 } appearance
+        && !string.IsNullOrWhiteSpace(appearance.HairStyle);
 }

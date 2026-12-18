@@ -19,8 +19,8 @@ public sealed class CorrelationIdInterceptor : Interceptor
         UnaryServerMethod<TRequest, TResponse> continuation
     )
     {
-        string correlationId =
-            GetHeader(context.RequestHeaders, CorrelationIdHeader) ?? Guid.NewGuid().ToString();
+        string correlationId = GetHeader(context.RequestHeaders, CorrelationIdHeader)
+            ?? Guid.NewGuid().ToString();
         context.ResponseTrailers.Add(CorrelationIdHeader, correlationId);
 
         // The message that caused this call, when the caller is reacting to one.

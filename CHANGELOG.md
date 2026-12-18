@@ -1,5 +1,63 @@
 # Changelog
 
+## [2.14.0](https://github.com/ProjectLanternDI3P1P2/dungeon-backend/compare/v2.13.0...v2.14.0) (2026-12-18)
+
+
+### Added
+
+* **dungeon:** send the dungeon level to Combat ([14557b1](https://github.com/ProjectLanternDI3P1P2/dungeon-backend/commit/14557b1f63560233fdef23b050125bf932e59360))
+* **dungeon:** send the dungeon level to Combat ([d44bbd9](https://github.com/ProjectLanternDI3P1P2/dungeon-backend/commit/d44bbd9ad49a826a72597141967fe187a66c400e))
+
+## [2.13.0](https://github.com/ProjectLanternDI3P1P2/dungeon-backend/compare/v2.12.0...v2.13.0) (2026-12-17)
+
+
+### Added
+
+* **hero:** return the gender of the run heroes ([ae89e77](https://github.com/ProjectLanternDI3P1P2/dungeon-backend/commit/ae89e77a54100a0e0d59f12c73b8cb75ee23bc60))
+* **hero:** return the gender of the run heroes ([6e40be9](https://github.com/ProjectLanternDI3P1P2/dungeon-backend/commit/6e40be99725fea45f6b3d14b6f321159fd1422b5))
+
+## [2.12.0](https://github.com/ProjectLanternDI3P1P2/dungeon-backend/compare/v2.11.0...v2.12.0) (2026-12-16)
+
+
+### Added
+
+* **dungeon:** resolve the gateway identity with Player.Contracts 8 ([d475d91](https://github.com/ProjectLanternDI3P1P2/dungeon-backend/commit/d475d911463cf704cfcb85e8b46194214a105e9c))
+* **dungeon:** return the class of the run heroes ([11c78d4](https://github.com/ProjectLanternDI3P1P2/dungeon-backend/commit/11c78d48eaa141302599ad2f1d9fc40aac30a80d))
+* **dungeon:** return the class of the run heroes ([32e4293](https://github.com/ProjectLanternDI3P1P2/dungeon-backend/commit/32e42935de3f1ff0dadb6eec6efb2da5b563106c))
+
+
+### Fixed
+
+* **dungeon:** resolve the chest opener from the authenticated party member ([e33b22f](https://github.com/ProjectLanternDI3P1P2/dungeon-backend/commit/e33b22ff8775a915a0512af35e8721726ca39033))
+* **dungeon:** resolve the chest opener from the authenticated party member ([69ec71a](https://github.com/ProjectLanternDI3P1P2/dungeon-backend/commit/69ec71a9521df037ac0df66c9e1a1231094084e6))
+
+## [2.11.0](https://github.com/ProjectLanternDI3P1P2/dungeon-backend/compare/v2.10.0...v2.11.0) (2026-12-16)
+
+
+### Added
+
+* **dungeon:** expose AbandonDungeonRun for Player ([d0cfe10](https://github.com/ProjectLanternDI3P1P2/dungeon-backend/commit/d0cfe10c27b1fa4b4eaff2e7f8d933c5260cf80a))
+* **player:** abandon and resume game ([ecfcdc0](https://github.com/ProjectLanternDI3P1P2/dungeon-backend/commit/ecfcdc085b56c729e8b51268bd4155d221c617be))
+
+
+### Fixed
+
+* **dungeon:** defer Player identity lookup and target Dungeon.Contracts 11 ([9eb23ec](https://github.com/ProjectLanternDI3P1P2/dungeon-backend/commit/9eb23ecb9b059253c5cda7675592170d804d2a3a))
+
+## [2.10.0](https://github.com/ProjectLanternDI3P1P2/dungeon-backend/compare/v2.9.1...v2.10.0) (2026-12-16)
+
+
+### Added
+
+* **dungeon:** expose the heroes' appearance read from Player ([c232936](https://github.com/ProjectLanternDI3P1P2/dungeon-backend/commit/c232936bbffda9ea8feeef6f8b1bbcd85c82d21f))
+
+
+### Fixed
+
+* **contracts:** require the generated Dungeon run identity properties ([66b2be7](https://github.com/ProjectLanternDI3P1P2/dungeon-backend/commit/66b2be77588addaf748bbe40def9b1a29d458a6c))
+* **contracts:** use the generated Dungeon run identity properties ([01af552](https://github.com/ProjectLanternDI3P1P2/dungeon-backend/commit/01af55243169d056722942d37cbd2bd5933a2b60))
+* **dungeon:** list the run heroes in the same order on every load ([b1cc87a](https://github.com/ProjectLanternDI3P1P2/dungeon-backend/commit/b1cc87a85bcbfc7a94ae03a428b8ebff3221ac23))
+
 ## [2.9.1](https://github.com/ProjectLanternDI3P1P2/dungeon-backend/compare/v2.9.0...v2.9.1) (2026-12-16)
 
 

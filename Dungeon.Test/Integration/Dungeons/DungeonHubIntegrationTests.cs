@@ -30,17 +30,14 @@ public sealed class DungeonHubIntegrationTests : IAsyncLifetime
     {
         TestServer server = host.Server;
         var hubConnection = new HubConnectionBuilder()
-            .WithUrl(
-                new Uri(server.BaseAddress, DungeonHub.Route),
-                options =>
-                {
-                    options.HttpMessageHandlerFactory = _ => server.CreateHandler();
-                    options.WebSocketFactory = async (context, cancellationToken) =>
-                        await server
-                            .CreateWebSocketClient()
-                            .ConnectAsync(context.Uri, cancellationToken);
-                }
-            )
+            .WithUrl(new Uri(server.BaseAddress, DungeonHub.Route), options =>
+            {
+                options.HttpMessageHandlerFactory = _ => server.CreateHandler();
+                options.WebSocketFactory = async (context, cancellationToken) =>
+                    await server
+                        .CreateWebSocketClient()
+                        .ConnectAsync(context.Uri, cancellationToken);
+            })
             .Build();
         await hubConnection.StartAsync(TestContext.Current.CancellationToken);
         return hubConnection;

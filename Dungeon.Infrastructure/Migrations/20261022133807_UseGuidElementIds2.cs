@@ -61,15 +61,12 @@ public partial class UseGuidElementIds2 : Migration
             },
             constraints: table =>
             {
-                table.PrimaryKey(
-                    "PK_OpenedChests",
-                    x => new
-                    {
-                        x.DungeonRunId,
-                        x.Floor,
-                        x.ElementId,
-                    }
-                );
+                table.PrimaryKey("PK_OpenedChests", x => new
+                {
+                    x.DungeonRunId,
+                    x.Floor,
+                    x.ElementId,
+                });
                 table.ForeignKey(
                     "FK_OpenedChests_DungeonRuns_DungeonRunId",
                     x => x.DungeonRunId,

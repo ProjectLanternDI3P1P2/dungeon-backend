@@ -7,7 +7,8 @@ COPY --from=reward-contracts . .
 RUN dotnet pack Reward.Contracts/Reward.Contracts.csproj --configuration Release --output /local-packages
 COPY --from=combat-contracts Combat.Contracts /combat/Combat.Contracts
 RUN dotnet pack /combat/Combat.Contracts/Combat.Contracts.csproj --configuration Release --output /local-packages
-
+COPY --from=player-contracts Player.Contracts /player/Player.Contracts
+RUN dotnet pack /player/Player.Contracts/Player.Contracts.csproj --configuration Release --output /local-packages
 COPY --from=leaderboard-contracts Leaderboard.Contracts /leaderboard/Leaderboard.Contracts
 RUN dotnet pack /leaderboard/Leaderboard.Contracts/Leaderboard.Contracts.csproj \
     --configuration Release --output /local-packages

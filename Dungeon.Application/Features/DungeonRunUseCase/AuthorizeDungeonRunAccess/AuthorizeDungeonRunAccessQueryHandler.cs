@@ -1,3 +1,4 @@
+using Dungeon.Application.Ports;
 using Dungeon.Domain.Entities;
 using Dungeon.Domain.Exceptions;
 using Dungeon.Domain.Repositories;
@@ -6,7 +7,8 @@ using MediatR;
 namespace Dungeon.Application.Features.DungeonRunUseCase.AuthorizeDungeonRunAccess;
 
 public sealed class AuthorizeDungeonRunAccessQueryHandler(
-    IDungeonRunRepository dungeonRunRepository
+    IDungeonRunRepository dungeonRunRepository,
+    IPlayerIdentityClient playerIdentity
 ) : IRequestHandler<AuthorizeDungeonRunAccessQuery>
 {
     public async Task Handle(
@@ -19,13 +21,18 @@ public sealed class AuthorizeDungeonRunAccessQueryHandler(
             cancellationToken
         );
 
-        bool allowed = run.HasRoster
-            ? request.PlayerId is { } playerId && run.IsParticipant(playerId)
-            : request.AllowRunsWithoutRoster;
+        if (!run.HasRoster && request.AllowRunsWithoutRoster)
+            return;
 
-        if (!allowed)
-        {
-            throw new NotRunParticipantException(run.Id);
-        }
+        if (
+            run.HasRoster
+            && !string.IsNullOrWhiteSpace(request.ExternalUserId)
+            && await playerIdentity.ResolvePlayerIdAsync(request.ExternalUserId, cancellationToken)
+                is { } playerId
+            && run.IsParticipant(playerId)
+        )
+            return;
+
+        throw new NotRunParticipantException(run.Id);
     }
 }
