@@ -111,12 +111,17 @@ public sealed class DungeonHubPartyMoveIntegrationTests : IAsyncLifetime
         GetDungeonRunByIdResult start = (await JoinAsync(first)).Snapshot!;
         await JoinAsync(second);
         GetDungeonMapResult map = await MapAsync(start);
-        foreach (string step in FindPath(map, start.Hero, tile => NextTo(map, tile, '#'))!)
+        // The second caller can receive its own ack before the first sees the move.
+        // Observe setup from the start so the silence check counts only later notifications.
+        ConcurrentQueue<GetDungeonRunByIdResult> toFirst = Record(first, start.Turn);
+        var path = FindPath(map, start.Hero, tile => NextTo(map, tile, '#'))!;
+        foreach (string step in path)
         {
             start = (await MoveAsync(second, step)).Snapshot!;
         }
 
-        ConcurrentQueue<GetDungeonRunByIdResult> toFirst = Record(first);
+        await WaitForAsync(toFirst, path.Count);
+        toFirst.Should().HaveCount(path.Count);
         HeroStateResult walker = start.Heroes.Single(hero => hero.PlayerId == secondPlayer);
         string intoTheWall = Directions
             .First(move => map.Rows[walker.Y + move.Dy][walker.X + move.Dx] == '#')
@@ -130,7 +135,7 @@ public sealed class DungeonHubPartyMoveIntegrationTests : IAsyncLifetime
         result.Error!.Code.Should().Be(DungeonCommandErrorCodes.Refused);
         result.Error.Message.Should().NotBeNullOrWhiteSpace();
         await Task.Delay(SilenceWindow, TestContext.Current.CancellationToken);
-        toFirst.Should().BeEmpty();
+        toFirst.Should().HaveCount(path.Count);
         GetDungeonRunByIdResult after = (await JoinAsync(first)).Snapshot!;
         after.Turn.Should().Be(start.Turn);
         after.Heroes.Should().BeEquivalentTo(start.Heroes);
@@ -179,6 +184,7 @@ public sealed class DungeonHubPartyMoveIntegrationTests : IAsyncLifetime
         HubConnection second = await ConnectAsync(secondPlayer);
         GetDungeonRunByIdResult start = (await JoinAsync(first)).Snapshot!;
         await JoinAsync(second);
+        ConcurrentQueue<GetDungeonRunByIdResult> toFirst = Record(first, start.Turn);
         var request = new MoveHeroRequest(
             Guid.NewGuid(),
             runId,
@@ -189,7 +195,7 @@ public sealed class DungeonHubPartyMoveIntegrationTests : IAsyncLifetime
             request,
             TestContext.Current.CancellationToken
         );
-        ConcurrentQueue<GetDungeonRunByIdResult> toFirst = Record(first);
+        await WaitForAsync(toFirst, 1);
 
         // Act
         DungeonCommandResult replay = await second.InvokeAsync<DungeonCommandResult>(
@@ -204,7 +210,7 @@ public sealed class DungeonHubPartyMoveIntegrationTests : IAsyncLifetime
         replay.Snapshot!.Turn.Should().Be(accepted.Snapshot!.Turn);
         replay.Snapshot.Hero.Should().Be(accepted.Snapshot.Hero);
         await Task.Delay(SilenceWindow, TestContext.Current.CancellationToken);
-        toFirst.Should().BeEmpty();
+        toFirst.Should().ContainSingle();
     }
 
     [Fact]
@@ -314,7 +320,7 @@ public sealed class DungeonHubPartyMoveIntegrationTests : IAsyncLifetime
 
     private static ConcurrentQueue<GetDungeonRunByIdResult> Record(
         HubConnection connection,
-        int afterTurn = -1
+        int afterTurn
     )
     {
         ConcurrentQueue<GetDungeonRunByIdResult> received = new();
