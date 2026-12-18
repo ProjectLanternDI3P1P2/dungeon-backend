@@ -41,6 +41,8 @@ public sealed class DungeonHub(
     /// <summary>The runs this connection joined, in <see cref="HubCallerContext.Items"/>.</summary>
     private const string JoinedRunsKey = "dungeon-hub:joined-runs";
 
+    private const string PlayersByRunKey = "dungeon-hub:players-by-run";
+
     public static string GroupName(Guid dungeonId) => $"dungeon:{dungeonId}";
 
     public override Task OnConnectedAsync()
@@ -68,7 +70,7 @@ public sealed class DungeonHub(
         return await RefuseOnErrorAsync(commandId: null, async () =>
         {
             // Before any state is read: a refused player learns nothing about the run.
-            await mediator.Send(
+            Guid? player = await mediator.Send(
                 new AuthorizeDungeonRunAccessQuery(
                     request.DungeonId,
                     userId,
@@ -88,6 +90,7 @@ public sealed class DungeonHub(
                 Context.ConnectionAborted
             );
             JoinedRuns.Add(request.DungeonId);
+            PlayersByRun[request.DungeonId] = player;
             return DungeonCommandResult.Accept(null, snapshot);
         });
     }
@@ -104,7 +107,12 @@ public sealed class DungeonHub(
         return ExecuteAsync(
             request.CommandId,
             request.DungeonId,
-            new MoveHeroCommand(request.DungeonId, request.Direction, request.CommandId)
+            new MoveHeroCommand(
+                request.DungeonId,
+                request.Direction,
+                request.CommandId,
+                PlayersByRun.GetValueOrDefault(request.DungeonId)
+            )
         );
     }
 
@@ -333,6 +341,28 @@ public sealed class DungeonHub(
             .FirstOrDefault()
             ?.Trim();
         return string.IsNullOrWhiteSpace(userId) ? null : userId;
+    }
+
+    /// <summary>
+    /// The Player id this connection moves for, per joined run: the commands act for it and for
+    /// nobody else. Null for a run without a party.
+    /// </summary>
+    private Dictionary<Guid, Guid?> PlayersByRun
+    {
+        get
+        {
+            if (
+                Context.Items.TryGetValue(PlayersByRunKey, out object? value)
+                && value is Dictionary<Guid, Guid?> players
+            )
+            {
+                return players;
+            }
+
+            Dictionary<Guid, Guid?> created = [];
+            Context.Items[PlayersByRunKey] = created;
+            return created;
+        }
     }
 
     private HashSet<Guid> JoinedRuns

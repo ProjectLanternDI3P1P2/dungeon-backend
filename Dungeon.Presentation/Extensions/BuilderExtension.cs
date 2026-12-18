@@ -84,6 +84,9 @@ public static class BuilderExtension
             options.Interceptors.Add<GrpcExceptionInterceptor>();
         });
         var signalR = builder.Services.AddSignalR();
+        // The gate countdown is also played by a timer; off for tests, which play it by hand.
+        if (builder.Configuration.GetValue("GateTimer:Enabled", true))
+            builder.Services.AddHostedService<GateTimerWorker>();
         string? redisConnectionString = builder.Configuration.GetConnectionString("Redis");
         if (!string.IsNullOrWhiteSpace(redisConnectionString))
         {
