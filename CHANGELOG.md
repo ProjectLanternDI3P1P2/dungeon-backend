@@ -1,5 +1,13 @@
 # Changelog
 
+## [2.15.0](https://github.com/ProjectLanternDI3P1P2/dungeon-backend/compare/v2.14.0...v2.15.0) (2026-12-18)
+
+
+### Added
+
+* **dungeon:** let a hero drink a potion during the run ([ac2f6f3](https://github.com/ProjectLanternDI3P1P2/dungeon-backend/commit/ac2f6f3fdfecdb8f135bbb95b7641b58356025ad))
+* **dungeon:** let a hero drink a potion during the run ([86ea30a](https://github.com/ProjectLanternDI3P1P2/dungeon-backend/commit/86ea30a2e296c6a3ab73fe71545b6166a8cae0b4))
+
 ## [2.14.0](https://github.com/ProjectLanternDI3P1P2/dungeon-backend/compare/v2.13.0...v2.14.0) (2026-12-18)
 
 

@@ -2,7 +2,6 @@ using Dungeon.Application.Messaging;
 using Dungeon.Application.Models;
 using Dungeon.Application.Ports;
 using Dungeon.Domain.Entities;
-using Dungeon.Domain.Exceptions;
 using Dungeon.Domain.Repositories;
 using Dungeon.Domain.Services;
 using MediatR;
@@ -29,24 +28,9 @@ public sealed class OpenChestCommandHandler(
             request.RunId,
             cancellationToken
         );
-        Guid? heroId = null;
-        if (run.HasRoster)
-        {
-            if (
-                string.IsNullOrWhiteSpace(request.ExternalUserId)
-                || await playerIdentity.ResolvePlayerIdAsync(
-                    request.ExternalUserId,
-                    cancellationToken
-                )
-                    is not { } playerId
-            )
-                throw new NotRunParticipantException(run.Id);
-
-            var matches = run.Participants.Where(member => member.PlayerId == playerId).ToArray();
-            if (matches.Length != 1)
-                throw new NotRunParticipantException(run.Id);
-            heroId = matches[0].HeroId;
-        }
+        Guid? heroId = (
+            await playerIdentity.FindCallerHeroAsync(run, request.ExternalUserId, cancellationToken)
+        )?.HeroId;
 
         DateTimeOffset openedAt = clock.UtcNow;
 

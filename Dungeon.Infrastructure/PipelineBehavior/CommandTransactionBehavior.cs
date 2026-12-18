@@ -35,6 +35,9 @@ public sealed class CommandTransactionBehavior<TRequest, TResponse>(DungeonDbCon
         TResponse transactionalResponse = await next(cancellationToken);
         await dbContext.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
+        // A row this command did not write may have changed while it waited for a lock, such as
+        // the health of a hero who drank. What is read next must come from the database.
+        dbContext.ChangeTracker.Clear();
         return transactionalResponse;
     }
 
