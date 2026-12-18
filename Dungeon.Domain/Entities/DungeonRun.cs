@@ -66,9 +66,22 @@ public sealed class DungeonRun
 
     public int CurrentFloor { get; private set; }
 
+    // The place of a run that has no hero to carry one (see Participants): kept, and kept up to
+    // date at every floor, for them only. A hero has its own place, in RunParticipant.
     public int HeroX { get; private set; }
 
     public int HeroY { get; private set; }
+
+    /// <summary>
+    /// How long the others have to reach the gate once the first hero stands in it (ADR-GLOB-013).
+    /// </summary>
+    public static readonly TimeSpan GateWait = TimeSpan.FromSeconds(10);
+
+    /// <summary>
+    /// When the gate takes every hero down, those who did not reach it included; null while no
+    /// hero stands in it. Stored, so that a restart does not forget it.
+    /// </summary>
+    public DateTimeOffset? GateDeadline { get; private set; }
 
     /// <summary>Incremented by every accepted action: the game is turn-based.</summary>
     public int Turn { get; private set; }
@@ -103,7 +116,21 @@ public sealed class DungeonRun
     /// </summary>
     public ReadOnlyMemory<byte> VisitedTiles => _visitedTiles;
 
-    public Position HeroPosition => new(HeroX, HeroY);
+    /// <summary>
+    /// Where the first hero still standing is (the first hero when all are ghosts; the place of
+    /// the run when it has no hero): what a single-hero client reads. Every hero's own place is
+    /// in <see cref="Participants"/>.
+    /// </summary>
+    public Position HeroPosition => LeadHero?.Position ?? new Position(HeroX, HeroY);
+
+    private RunParticipant? LeadHero =>
+        _participants.Find(member => !member.IsGhost) ?? _participants.FirstOrDefault();
+
+    /// <summary>Where the mobs look for someone: every hero not knocked out.</summary>
+    internal IReadOnlyList<Position> LivingHeroPositions =>
+        _participants.Count == 0
+            ? [new Position(HeroX, HeroY)]
+            : [.. _participants.Where(member => !member.IsGhost).Select(member => member.Position)];
 
     /// <summary>
     /// The heroes exploring the run and the hit points and mana they have left: those of the
@@ -169,14 +196,16 @@ public sealed class DungeonRun
         {
             foreach (PartyMember member in members.DistinctBy(member => member.HeroId))
             {
-                run._participants.Add(RunParticipant.Join(member.HeroId, member.PlayerId));
+                run._participants.Add(
+                    RunParticipant.Join(member.HeroId, member.PlayerId, entrance)
+                );
             }
         }
         else
         {
             foreach (Guid heroId in (sandboxHeroIds ?? []).Distinct())
             {
-                run._participants.Add(RunParticipant.Join(heroId));
+                run._participants.Add(RunParticipant.Join(heroId, at: entrance));
             }
         }
 
@@ -203,32 +232,49 @@ public sealed class DungeonRun
     }
 
     /// <summary>
-    /// Moves the hero exactly one tile. Walls, obstacles, the void, anything outside the floor
-    /// and the gate of a boss still standing are rejected; the run is left unchanged when a
-    /// move is refused. Walking into the open gate takes the party down: the hero arrives at
-    /// the entrance of the next floor. Once the hero has moved, the mobs of the floor take
-    /// their turn.
+    /// Moves a hero exactly one tile; each hero walks on its own (ADR-GLOB-013). Walls,
+    /// obstacles, the void, anything outside the floor and the gate of a boss still standing are
+    /// rejected; the run is left unchanged when a move is refused. Once a living hero has moved,
+    /// the mobs of the floor take their turn. A ghost walks too, but touches nothing and wakes no
+    /// mob. Walking into the open gate holds the hero there: the floor changes for everybody when
+    /// all the living heroes stand in the gate or <see cref="GateWait"/> has passed.
     /// </summary>
     /// <returns>Where the hero stands after the move, on the current floor.</returns>
     /// <param name="encounterRules">
     /// How contacts become fights; Stub (contact kills the mob) when omitted, and for a run
     /// without participants: Combat needs a hero.
     /// </param>
+    /// <param name="playerId">
+    /// The player who moves; their hero walks. Omitted: the first hero standing, which is the
+    /// only one of a solo run.
+    /// </param>
+    /// <param name="now">The instant of the move, for the gate countdown.</param>
+    /// <exception cref="NotRunParticipantException">The player has no hero in this run.</exception>
     public Position MoveHero(
         Direction direction,
         GeneratedDungeon dungeon,
         MobRules mobRules,
-        EncounterRules? encounterRules = null
+        EncounterRules? encounterRules = null,
+        Guid? playerId = null,
+        DateTimeOffset? now = null
     )
     {
         DungeonFloor floor = GetCurrentFloor(dungeon);
-        if (OpenEncounter is RunEncounter fight)
+        RunParticipant? hero = playerId is { } player ? ParticipantOf(player) : LeadHero;
+        bool ghost = hero?.IsGhost ?? false;
+        if (!ghost && OpenEncounter is RunEncounter fight)
         {
             throw new EncounterInProgressException(Id, fight.Id);
         }
 
+        Position from = hero?.Position ?? new Position(HeroX, HeroY);
+        if (hero?.AtGate == true)
+        {
+            throw new InvalidMoveException(from, "the hero waits in the gate for the others");
+        }
+
         EncounterRules? combat = CombatRules(encounterRules);
-        Position target = HeroPosition.Step(direction);
+        Position target = from.Step(direction);
 
         if (!floor.Contains(target))
         {
@@ -236,9 +282,14 @@ public sealed class DungeonRun
         }
 
         CellType cell = floor.GetCell(target);
+        if (ghost)
+        {
+            return MoveGhost(hero!, target, cell, floor);
+        }
+
         if (cell == CellType.Gate)
         {
-            return GoDown(target, floor, dungeon);
+            return EnterGate(hero, target, floor, dungeon, now ?? DateTimeOffset.UtcNow);
         }
 
         if (!cell.IsWalkable())
@@ -259,12 +310,12 @@ public sealed class DungeonRun
             List<RunMob> escort =
             [
                 .. _mobs.Where(mob =>
-                    mob.IsActive && mob.Position.DistanceTo(HeroPosition) <= combat.EngageRadius
+                    mob.IsActive && mob.Position.DistanceTo(from) <= combat.EngageRadius
                 ),
             ];
-            StartEncounter(EncounterTrigger.Boss, escort, boss.Id, floor, combat, Turn + 1);
+            StartEncounter(EncounterTrigger.Boss, escort, boss.Id, floor, combat, Turn + 1, from);
             Turn++;
-            return HeroPosition;
+            return from;
         }
 
         if (_mobs.FirstOrDefault(mob => mob.IsActive && mob.Position == target) is RunMob blocker)
@@ -281,21 +332,111 @@ public sealed class DungeonRun
                 .. _mobs.Where(mob =>
                     mob.IsActive
                     && mob != blocker
-                    && mob.Position.DistanceTo(HeroPosition) <= combat.EngageRadius
+                    && mob.Position.DistanceTo(from) <= combat.EngageRadius
                 ),
             ];
-            StartEncounter(EncounterTrigger.Collision, pack, null, floor, combat, Turn + 1);
+            StartEncounter(EncounterTrigger.Collision, pack, null, floor, combat, Turn + 1, from);
             Turn++;
-            return HeroPosition;
+            return from;
         }
 
-        HeroX = target.X;
-        HeroY = target.Y;
+        Place(hero, target);
         Visit(target, floor);
         MobTurn.Play(this, floor, mobRules, combat);
         Turn++;
 
         return target;
+    }
+
+    private RunParticipant ParticipantOf(Guid playerId) =>
+        _participants.Find(member => member.PlayerId == playerId)
+        ?? throw new NotRunParticipantException(Id);
+
+    private void Place(RunParticipant? hero, Position tile)
+    {
+        if (hero is null)
+        {
+            HeroX = tile.X;
+            HeroY = tile.Y;
+            return;
+        }
+
+        hero.MoveTo(tile);
+    }
+
+    /// <summary>A ghost walks the floor; nothing reacts to it, no mob plays.</summary>
+    private Position MoveGhost(
+        RunParticipant ghost,
+        Position target,
+        CellType cell,
+        DungeonFloor floor
+    )
+    {
+        if (!cell.IsWalkable())
+        {
+            throw new InvalidMoveException(target, $"a ghost cannot cross a {cell} tile");
+        }
+
+        ghost.MoveTo(target);
+        Visit(target, floor);
+        Turn++;
+        return target;
+    }
+
+    /// <summary>
+    /// The hero stands in the gate and waits. The first one starts the countdown; when every
+    /// living hero is in the gate the floor changes at once.
+    /// </summary>
+    private Position EnterGate(
+        RunParticipant? hero,
+        Position gate,
+        DungeonFloor floor,
+        GeneratedDungeon dungeon,
+        DateTimeOffset now
+    )
+    {
+        if (!IsFloorBossDefeated)
+        {
+            throw new InvalidMoveException(
+                gate,
+                "the gate stays locked until the boss of this floor is defeated"
+            );
+        }
+
+        if (floor.IsFinalFloor)
+        {
+            throw new InvalidMoveException(gate, "there is no floor below the last one");
+        }
+
+        if (hero is not null)
+        {
+            hero.MoveTo(gate);
+            hero.EnterGate();
+            GateDeadline ??= now + GateWait;
+            if (_participants.Any(member => !member.IsGhost && !member.AtGate))
+            {
+                Turn++;
+                return gate;
+            }
+        }
+
+        return Descend(dungeon);
+    }
+
+    /// <summary>
+    /// The countdown of the gate ran out: every hero goes down, those who did not reach the gate
+    /// and the ghosts too. Nothing happens before the deadline. A command or the gate timer calls it.
+    /// </summary>
+    /// <returns>Whether the party went down.</returns>
+    public bool ApplyGateDeadline(DateTimeOffset now, GeneratedDungeon dungeon)
+    {
+        if (Status != DungeonRunStatus.Active || GateDeadline is not { } deadline || deadline > now)
+        {
+            return false;
+        }
+
+        Descend(dungeon);
+        return true;
     }
 
     /// <summary>
@@ -309,10 +450,11 @@ public sealed class DungeonRun
         Guid? bossElementId,
         DungeonFloor floor,
         EncounterRules rules,
-        int turn
+        int turn,
+        Position origin
     )
     {
-        Position hero = HeroPosition;
+        Position hero = origin;
         int room = bossElementId is null ? rules.MaxPackSize : Math.Max(0, rules.MaxPackSize - 1);
         List<RunMob> pack =
         [
@@ -391,11 +533,8 @@ public sealed class DungeonRun
         foreach (HeroFinalState hero in heroes)
         {
             RunParticipant participant = _participants.Single(p => p.HeroId == hero.HeroId);
-            // Revive a knocked-out hero only if the adventure continues. Preserve final HP
-            // when the run ends so that the terminal snapshot still shows the fallen heroes.
-            int hp =
-                Status == DungeonRunStatus.Active ? Math.Max(1, hero.CurrentHp) : hero.CurrentHp;
-            participant.Keep(hp, hero.CurrentMana);
+            // A hero knocked out stays out: it walks on as a ghost (ADR-GLOB-013), nobody revives.
+            participant.Keep(hero.CurrentHp, hero.CurrentMana);
         }
 
         encounter.Resolve(combatId, outcome, Turn);
@@ -481,7 +620,9 @@ public sealed class DungeonRun
             throw new InvalidSpawnException(at, "the tile is not the floor of a room");
         }
 
-        if (at == HeroPosition || _mobs.Any(mob => mob.IsActive && mob.Position == at))
+        if (
+            LivingHeroPositions.Contains(at) || _mobs.Any(mob => mob.IsActive && mob.Position == at)
+        )
         {
             throw new InvalidSpawnException(at, "the tile is taken");
         }
@@ -491,26 +632,21 @@ public sealed class DungeonRun
         Turn++;
     }
 
-    private Position GoDown(Position gate, DungeonFloor floor, GeneratedDungeon dungeon)
+    /// <summary>Every hero arrives at the entrance of the next floor, wherever it stood.</summary>
+    private Position Descend(GeneratedDungeon dungeon)
     {
-        if (!IsFloorBossDefeated)
-        {
-            throw new InvalidMoveException(
-                gate,
-                "the gate stays locked until the boss of this floor is defeated"
-            );
-        }
-
-        if (floor.IsFinalFloor)
-        {
-            throw new InvalidMoveException(gate, "there is no floor below the last one");
-        }
-
         CurrentFloor++;
         ArriveOn(dungeon.Floors[CurrentFloor]);
         Position entrance = dungeon.Floors[CurrentFloor].Entrance;
         HeroX = entrance.X;
         HeroY = entrance.Y;
+        foreach (RunParticipant member in _participants)
+        {
+            member.MoveTo(entrance);
+            member.LeaveGate();
+        }
+
+        GateDeadline = null;
         IsFloorBossDefeated = false;
         Turn++;
 
@@ -547,11 +683,16 @@ public sealed class DungeonRun
 
     /// <summary>
     /// Opens the chest represented by an <see cref="ElementType.Item"/> on the current floor.
-    /// The party must stand on the chest tile or one of its eight neighbouring tiles. Retrying a
+    /// The opening hero must stand on the chest tile or one of its eight neighbouring tiles; a ghost cannot. Retrying a
     /// successfully opened chest is harmless:
     /// it returns <see langword="false"/> without consuming another turn.
     /// </summary>
-    public bool OpenChest(Guid elementId, GeneratedDungeon dungeon, DateTimeOffset openedAt)
+    public bool OpenChest(
+        Guid elementId,
+        GeneratedDungeon dungeon,
+        DateTimeOffset openedAt,
+        Guid? playerId = null
+    )
     {
         DungeonFloor floor = GetCurrentFloor(dungeon);
         DungeonElement? chest = floor.Elements.SingleOrDefault(element =>
@@ -563,7 +704,14 @@ public sealed class DungeonRun
             throw new ChestNotFoundException(Id, CurrentFloor, elementId);
         }
 
-        if (HeroPosition.DistanceTo(chest.Position) > 1)
+        RunParticipant? opener = playerId is { } player ? ParticipantOf(player) : LeadHero;
+        if (opener is { IsGhost: true })
+        {
+            throw new GhostCannotInteractException(Id, opener.HeroId);
+        }
+
+        Position reach = opener?.Position ?? HeroPosition;
+        if (reach.DistanceTo(chest.Position) > 1)
         {
             throw new ChestNotInReachException(Id, CurrentFloor, elementId);
         }
