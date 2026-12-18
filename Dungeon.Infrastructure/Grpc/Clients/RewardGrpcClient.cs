@@ -1,5 +1,8 @@
 using Dungeon.Application.Models;
 using Dungeon.Application.Ports;
+using Dungeon.Domain.Enums;
+using Dungeon.Domain.Exceptions;
+using Dungeon.Domain.ValueObjects;
 using Dungeon.Infrastructure.Grpc.Configuration;
 using Grpc.Core;
 using Microsoft.Extensions.Options;
@@ -7,9 +10,10 @@ using Reward.Contracts.V1;
 
 namespace Dungeon.Infrastructure.Grpc.Clients;
 
-/// <summary>gRPC adapter for the Reward service's idempotent chest-loot operation.</summary>
+/// <summary>gRPC adapter for the Reward service's idempotent chest-loot and potion operations.</summary>
 public sealed class RewardGrpcClient(
     RewardLootService.RewardLootServiceClient client,
+    RewardInventoryService.RewardInventoryServiceClient inventoryClient,
     IOptions<RewardGrpcClientOptions> options
 ) : IRewardClient
 {
@@ -59,4 +63,80 @@ public sealed class RewardGrpcClient(
             reply.AlreadyClaimed
         );
     }
+
+    public async Task<IReadOnlyList<PotionEffect>> UseRunConsumableAsync(
+        Guid heroId,
+        Guid itemInstanceId,
+        string idempotencyKey,
+        IReadOnlyCollection<PotionEffectKind> usefulEffects,
+        CancellationToken cancellationToken
+    )
+    {
+        var request = new UseRunConsumableRequest
+        {
+            HeroId = heroId.ToString(),
+            ItemInstanceId = itemInstanceId.ToString(),
+            IdempotencyKey = idempotencyKey,
+        };
+        request.UsefulEffects.AddRange(
+            usefulEffects.Select(kind =>
+                kind == PotionEffectKind.RestoreHp
+                    ? ConsumableEffectCode.ConsumableEffectRestoreHp
+                    : ConsumableEffectCode.ConsumableEffectRestoreMana
+            )
+        );
+
+        UseRunConsumableReply reply;
+        try
+        {
+            reply = await inventoryClient.UseRunConsumableAsync(
+                request,
+                new CallOptions(
+                    deadline: DateTime.UtcNow.AddSeconds(options.Value.TimeoutSeconds),
+                    cancellationToken: cancellationToken
+                )
+            );
+        }
+        catch (RpcException exception)
+            when (exception.StatusCode
+                    is StatusCode.FailedPrecondition
+                        or StatusCode.NotFound
+                        or StatusCode.InvalidArgument
+            )
+        {
+            throw new PotionRefusedException(exception.Status.Detail);
+        }
+        // A cancelled request is not a Rewards failure: let it end the request.
+        catch (RpcException exception) when (!cancellationToken.IsCancellationRequested)
+        {
+            throw new ServiceUnavailableException("Rewards", exception);
+        }
+
+        return
+        [
+            .. Restoring(
+                reply,
+                ConsumableEffectCode.ConsumableEffectRestoreHp,
+                PotionEffectKind.RestoreHp
+            ),
+            .. Restoring(
+                reply,
+                ConsumableEffectCode.ConsumableEffectRestoreMana,
+                PotionEffectKind.RestoreMana
+            ),
+        ];
+    }
+
+    private static IEnumerable<PotionEffect> Restoring(
+        UseRunConsumableReply reply,
+        ConsumableEffectCode code,
+        PotionEffectKind kind
+    ) =>
+        reply
+            .Effects.Where(effect => effect.EffectCode == code)
+            .Select(effect => new PotionEffect(
+                kind,
+                effect.ValueType == ModifierType.Percent,
+                effect.Value
+            ));
 }

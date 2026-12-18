@@ -222,10 +222,7 @@ public sealed class DungeonRun
     )
     {
         DungeonFloor floor = GetCurrentFloor(dungeon);
-        if (OpenEncounter is RunEncounter fight)
-        {
-            throw new EncounterInProgressException(Id, fight.Id);
-        }
+        RequireExploring();
 
         EncounterRules? combat = CombatRules(encounterRules);
         Position target = HeroPosition.Step(direction);
@@ -296,6 +293,34 @@ public sealed class DungeonRun
         Turn++;
 
         return target;
+    }
+
+    /// <summary>Refuses what cannot be done once the run is over or while a fight is unresolved.</summary>
+    public void RequireExploring()
+    {
+        RequireActive();
+        if (OpenEncounter is RunEncounter fight)
+        {
+            throw new EncounterInProgressException(Id, fight.Id);
+        }
+    }
+
+    /// <summary>
+    /// Gives the effects of a potion to one hero of the run. It costs no turn: the mobs do not
+    /// play.
+    /// </summary>
+    public void DrinkPotion(
+        Guid heroId,
+        IReadOnlyCollection<PotionEffect> effects,
+        HeroMaximums maximums
+    )
+    {
+        RequireExploring();
+        RunParticipant hero = _participants.Single(member => member.HeroId == heroId);
+        foreach (PotionEffect effect in effects)
+        {
+            hero.Drink(effect, maximums);
+        }
     }
 
     /// <summary>
@@ -582,12 +607,17 @@ public sealed class DungeonRun
         return true;
     }
 
-    private DungeonFloor GetCurrentFloor(GeneratedDungeon dungeon)
+    private void RequireActive()
     {
         if (Status != DungeonRunStatus.Active)
         {
             throw new DungeonRunNotActiveException(Id, Status);
         }
+    }
+
+    private DungeonFloor GetCurrentFloor(GeneratedDungeon dungeon)
+    {
+        RequireActive();
 
         if (dungeon.Seed != Seed || dungeon.GeneratorVersion != GeneratorVersion)
         {
