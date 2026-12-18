@@ -32,5 +32,10 @@ public sealed class PlayerIdentityGrpcClient(
         {
             return null;
         }
+        // A cancelled request is not a Player failure: let it end the request.
+        catch (RpcException exception) when (!cancellationToken.IsCancellationRequested)
+        {
+            throw new ServiceUnavailableException("Player", exception);
+        }
     }
 }

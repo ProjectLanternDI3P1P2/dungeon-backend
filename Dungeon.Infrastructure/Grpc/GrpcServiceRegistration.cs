@@ -52,6 +52,9 @@ public static class GrpcServiceRegistration
             )
             .Services.AddGrpcClient<RewardLootService.RewardLootServiceClient>(options =>
                 options.Address = new Uri(rewardGrpcClientOptions.Address)
+            )
+            .Services.AddGrpcClient<RewardInventoryService.RewardInventoryServiceClient>(options =>
+                options.Address = new Uri(rewardGrpcClientOptions.Address)
             );
         services
             .AddSingleton(Options.Create(combatGrpcClientOptions))

@@ -1,5 +1,7 @@
 extern alias PlayerContracts;
 using Dungeon.Application.Models;
+using Dungeon.Application.Ports;
+using Dungeon.Domain.ValueObjects;
 using Dungeon.Infrastructure.Grpc.Clients;
 using Dungeon.Infrastructure.Grpc.Configuration;
 using FluentAssertions;
@@ -172,6 +174,60 @@ public class PlayerHeroGrpcClientTests
 
         // Assert
         await act.Should().ThrowAsync<RpcException>();
+    }
+
+    [Fact]
+    public async Task GetMaximumsAsync_HeroWithoutMana_MapsTheReply()
+    {
+        // Arrange
+        Guid heroId = Guid.NewGuid();
+        Answer(new CombatantSnapshotReply { HeroId = heroId.ToString(), MaxHp = 99 });
+
+        // Act
+        HeroMaximums maximums = await _client.GetMaximumsAsync(
+            heroId,
+            TestContext.Current.CancellationToken
+        );
+
+        // Assert
+        maximums.Should().Be(new HeroMaximums(99, 0));
+    }
+
+    [Theory]
+    [InlineData(StatusCode.NotFound)]
+    [InlineData(StatusCode.Unavailable)]
+    [InlineData(StatusCode.DeadlineExceeded)]
+    public async Task GetMaximumsAsync_PlayerFails_SaysThatPlayerIsUnavailable(
+        StatusCode statusCode
+    )
+    {
+        // Arrange
+        Fail(new RpcException(new Status(statusCode, "failure")));
+
+        // Act
+        Func<Task> act = () =>
+            _client.GetMaximumsAsync(Guid.NewGuid(), TestContext.Current.CancellationToken);
+
+        // Assert
+        await act.Should().ThrowAsync<ServiceUnavailableException>().WithMessage("Player *");
+    }
+
+    [Theory]
+    [InlineData(true, 0)]
+    [InlineData(false, 99)]
+    public async Task GetMaximumsAsync_UnusableReply_IsNotGuessed(bool sameHero, int maxHp)
+    {
+        // Arrange
+        Guid heroId = Guid.NewGuid();
+        Guid repliedHeroId = sameHero ? heroId : Guid.NewGuid();
+        Answer(new CombatantSnapshotReply { HeroId = repliedHeroId.ToString(), MaxHp = maxHp });
+
+        // Act
+        Func<Task> act = () =>
+            _client.GetMaximumsAsync(heroId, TestContext.Current.CancellationToken);
+
+        // Assert
+        await act.Should().ThrowAsync<ServiceUnavailableException>();
     }
 
     private static CombatantSnapshotReply Snapshot(
