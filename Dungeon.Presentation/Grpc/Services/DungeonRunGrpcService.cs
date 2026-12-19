@@ -3,11 +3,14 @@ using Dungeon.Application.Features.DungeonRunUseCase.AbandonDungeonRun;
 using Dungeon.Application.Features.DungeonRunUseCase.CreateDungeonRun;
 using Dungeon.Application.Features.DungeonRunUseCase.GetDungeonRunByGameSessionId;
 using Dungeon.Application.Features.DungeonRunUseCase.GetDungeonRunById;
+using Dungeon.Application.Features.DungeonRunUseCase.LeaveDungeonRun;
 using Dungeon.Contracts.V1;
 using Dungeon.Domain.Entities;
 using Dungeon.Domain.ValueObjects;
+using Dungeon.Presentation.Hubs;
 using Grpc.Core;
 using MediatR;
+using Microsoft.AspNetCore.SignalR;
 using Serilog.Context;
 using ILogger = Serilog.ILogger;
 
@@ -17,8 +20,11 @@ namespace Dungeon.Presentation.Grpc.Services;
 /// Internal gRPC surface through which Player starts or abandons a game session's run
 /// (ADR-GLOB-011). Never exposed to clients: REST and SignalR stay the public APIs.
 /// </summary>
-public sealed class DungeonRunGrpcService(IMediator mediator, ILogger logger)
-    : DungeonRunService.DungeonRunServiceBase
+public sealed class DungeonRunGrpcService(
+    IMediator mediator,
+    IHubContext<DungeonHub, IDungeonClient> dungeonHub,
+    ILogger logger
+) : DungeonRunService.DungeonRunServiceBase
 {
     public override async Task<CreateDungeonRunResponse> CreateDungeonRun(
         CreateDungeonRunRequest request,
@@ -84,14 +90,46 @@ public sealed class DungeonRunGrpcService(IMediator mediator, ILogger logger)
         ServerCallContext context
     )
     {
+        Guid runId = ParseUuid(request.RunId, "run_id");
         bool abandoned = await mediator.Send(
             new AbandonDungeonRunCommand(
                 ParseUuid(request.GameSessionId, "game_session_id"),
-                ParseUuid(request.RunId, "run_id")
+                runId
             ),
             context.CancellationToken
         );
+        if (abandoned)
+            await TellThePartyAsync(runId, context.CancellationToken);
         return new AbandonDungeonRunResponse { Abandoned = abandoned };
+    }
+
+    public override async Task<LeaveDungeonRunResponse> LeaveDungeonRun(
+        LeaveDungeonRunRequest request,
+        ServerCallContext context
+    )
+    {
+        Guid runId = ParseUuid(request.RunId, "run_id");
+        bool left = await mediator.Send(
+            new LeaveDungeonRunCommand(
+                ParseUuid(request.GameSessionId, "game_session_id"),
+                runId,
+                ParseUuid(request.PlayerId, "player_id")
+            ),
+            context.CancellationToken
+        );
+        if (left)
+            await TellThePartyAsync(runId, context.CancellationToken);
+        return new LeaveDungeonRunResponse { Left = left };
+    }
+
+    /// <summary>The other players only see what the server pushes: send them the new state.</summary>
+    private async Task TellThePartyAsync(Guid runId, CancellationToken cancellationToken)
+    {
+        GetDungeonRunByIdResult snapshot = await mediator.Send(
+            new GetDungeonRunByIdQuery(runId),
+            cancellationToken
+        );
+        await dungeonHub.Clients.Group(DungeonHub.GroupName(runId)).DungeonStateChanged(snapshot);
     }
 
     private static DungeonRunSnapshot ToSnapshot(GetDungeonRunByIdResult run)

@@ -1,13 +1,16 @@
+using Dungeon.Application.Features.DungeonRunUseCase.AbandonDungeonRun;
 using Dungeon.Application.Features.DungeonRunUseCase.CreateDungeonRun;
 using Dungeon.Application.Features.DungeonRunUseCase.GetDungeonRunByGameSessionId;
 using Dungeon.Application.Features.DungeonRunUseCase.GetDungeonRunById;
 using Dungeon.Contracts.V1;
 using Dungeon.Domain.ValueObjects;
 using Dungeon.Presentation.Grpc.Services;
+using Dungeon.Presentation.Hubs;
 using Dungeon.Test.TestSupport;
 using FluentAssertions;
 using Grpc.Core;
 using MediatR;
+using Microsoft.AspNetCore.SignalR;
 using Moq;
 using Serilog.Core;
 
@@ -22,6 +25,7 @@ public class DungeonRunGrpcServiceTests
     private static readonly DateTimeOffset StartedAt = new(2026, 11, 25, 14, 0, 0, TimeSpan.Zero);
 
     private readonly Mock<IMediator> _mediatorMock = new();
+    private readonly Mock<IDungeonClient> _party = new();
     private readonly DungeonRunGrpcService _service;
 
     public DungeonRunGrpcServiceTests()
@@ -46,7 +50,45 @@ public class DungeonRunGrpcServiceTests
                 }
             );
 
-        _service = new DungeonRunGrpcService(_mediatorMock.Object, Logger.None);
+        var clients = new Mock<IHubClients<IDungeonClient>>();
+        clients.Setup(all => all.Group(DungeonHub.GroupName(CommandId))).Returns(_party.Object);
+        var hub = new Mock<IHubContext<DungeonHub, IDungeonClient>>();
+        hub.SetupGet(context => context.Clients).Returns(clients.Object);
+        _service = new DungeonRunGrpcService(_mediatorMock.Object, hub.Object, Logger.None);
+    }
+
+    [Theory]
+    [InlineData(true, 1)]
+    [InlineData(false, 0)]
+    public async Task AbandonDungeonRun_TellsThePartyOnlyWhenTheRunIsAbandoned(
+        bool abandoned,
+        int pushes
+    )
+    {
+        _mediatorMock
+            .Setup(mediator =>
+                mediator.Send(It.IsAny<AbandonDungeonRunCommand>(), It.IsAny<CancellationToken>())
+            )
+            .ReturnsAsync(abandoned);
+        _mediatorMock
+            .Setup(mediator =>
+                mediator.Send(It.IsAny<GetDungeonRunByIdQuery>(), It.IsAny<CancellationToken>())
+            )
+            .ReturnsAsync(new GetDungeonRunByIdResult { Id = CommandId, Status = "abandoned" });
+
+        await _service.AbandonDungeonRun(
+            new AbandonDungeonRunRequest
+            {
+                GameSessionId = SessionId.ToString(),
+                RunId = CommandId.ToString(),
+            },
+            new FakeServerCallContext(TestContext.Current.CancellationToken)
+        );
+
+        _party.Verify(
+            party => party.DungeonStateChanged(It.IsAny<GetDungeonRunByIdResult>()),
+            Times.Exactly(pushes)
+        );
     }
 
     [Fact]
