@@ -62,6 +62,9 @@ namespace Dungeon.Infrastructure.Migrations
                     b.Property<Guid>("GameSessionId")
                         .HasColumnType("uuid");
 
+                    b.Property<DateTimeOffset?>("GateDeadline")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<int>("GeneratorVersion")
                         .HasColumnType("integer");
 
@@ -120,6 +123,9 @@ namespace Dungeon.Infrastructure.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("GameSessionId");
+
+                    b.HasIndex("GateDeadline")
+                        .HasFilter("\"GateDeadline\" IS NOT NULL");
 
                     b.HasIndex("Seed");
 
@@ -215,6 +221,44 @@ namespace Dungeon.Infrastructure.Migrations
                     b.HasKey("Id");
 
                     b.ToTable("Players");
+                });
+
+            modelBuilder.Entity("Dungeon.Infrastructure.Persistence.Presence.RunConnection", b =>
+                {
+                    b.Property<Guid>("RunId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("ConnectionId")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)");
+
+                    b.Property<DateTimeOffset>("ConnectedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("PlayerId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("RunId", "ConnectionId");
+
+                    b.HasIndex("RunId", "PlayerId");
+
+                    b.ToTable("DungeonRunConnections", (string)null);
+                });
+
+            modelBuilder.Entity("Dungeon.Infrastructure.Persistence.Presence.RunPresence", b =>
+                {
+                    b.Property<Guid>("RunId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("PlayerId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset?>("DisconnectedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("RunId", "PlayerId");
+
+                    b.ToTable("DungeonRunPresence", (string)null);
                 });
 
             modelBuilder.Entity("Dungeon.Domain.Entities.DungeonCommandReceipt", b =>
@@ -361,6 +405,9 @@ namespace Dungeon.Infrastructure.Migrations
                             b1.Property<Guid>("HeroId")
                                 .HasColumnType("uuid");
 
+                            b1.Property<bool>("AtGate")
+                                .HasColumnType("boolean");
+
                             b1.Property<int?>("CurrentHp")
                                 .HasColumnType("integer");
 
@@ -369,6 +416,12 @@ namespace Dungeon.Infrastructure.Migrations
 
                             b1.Property<Guid?>("PlayerId")
                                 .HasColumnType("uuid");
+
+                            b1.Property<int>("X")
+                                .HasColumnType("integer");
+
+                            b1.Property<int>("Y")
+                                .HasColumnType("integer");
 
                             b1.HasKey("DungeonRunId", "HeroId");
 
@@ -390,6 +443,24 @@ namespace Dungeon.Infrastructure.Migrations
                     b.HasOne("Dungeon.Domain.Entities.DungeonRun", null)
                         .WithMany("OpenedChests")
                         .HasForeignKey("DungeonRunId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Dungeon.Infrastructure.Persistence.Presence.RunConnection", b =>
+                {
+                    b.HasOne("Dungeon.Domain.Entities.DungeonRun", null)
+                        .WithMany()
+                        .HasForeignKey("RunId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Dungeon.Infrastructure.Persistence.Presence.RunPresence", b =>
+                {
+                    b.HasOne("Dungeon.Domain.Entities.DungeonRun", null)
+                        .WithMany()
+                        .HasForeignKey("RunId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });

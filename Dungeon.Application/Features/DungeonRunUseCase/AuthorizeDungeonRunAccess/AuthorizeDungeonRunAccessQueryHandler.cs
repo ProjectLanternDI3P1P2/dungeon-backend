@@ -9,9 +9,9 @@ namespace Dungeon.Application.Features.DungeonRunUseCase.AuthorizeDungeonRunAcce
 public sealed class AuthorizeDungeonRunAccessQueryHandler(
     IDungeonRunRepository dungeonRunRepository,
     IPlayerIdentityClient playerIdentity
-) : IRequestHandler<AuthorizeDungeonRunAccessQuery>
+) : IRequestHandler<AuthorizeDungeonRunAccessQuery, Guid?>
 {
-    public async Task Handle(
+    public async Task<Guid?> Handle(
         AuthorizeDungeonRunAccessQuery request,
         CancellationToken cancellationToken
     )
@@ -22,7 +22,7 @@ public sealed class AuthorizeDungeonRunAccessQueryHandler(
         );
 
         if (!run.HasRoster && request.AllowRunsWithoutRoster)
-            return;
+            return null;
 
         if (
             run.HasRoster
@@ -31,7 +31,7 @@ public sealed class AuthorizeDungeonRunAccessQueryHandler(
                 is { } playerId
             && run.IsParticipant(playerId)
         )
-            return;
+            return playerId;
 
         throw new NotRunParticipantException(run.Id);
     }

@@ -6,11 +6,11 @@ using Dungeon.Domain.ValueObjects;
 namespace Dungeon.Domain.Mobs;
 
 /// <summary>
-/// What the mobs of the current floor do once the hero has moved (DEPLACEMENT_MOBS.fr.md,
-/// section 3): the party discovers the room it stands in, mobs in range turn to aggro, every
-/// active mob acts on its cadence, in element order, and those then next to the hero die.
+/// What the mobs of the current floor do once a hero has moved (DEPLACEMENT_MOBS.fr.md,
+/// section 3): the party discovers the rooms its living heroes stand in, mobs in range turn to
+/// aggro, every active mob acts on its cadence, in element order, and those then next to a hero
+/// die. Mobs hunt the nearest living hero; a ghost is nobody's prey (ADR-GLOB-013).
 /// </summary>
-// TODO(tech-debt): a single hero; the party of the multiplayer will need the nearest of several.
 internal static class MobTurn
 {
     /// <param name="encounters">
@@ -24,19 +24,25 @@ internal static class MobTurn
     )
     {
         bool engage = encounters is { Mode: EncounterMode.Combat };
-        Position hero = run.HeroPosition;
+        IReadOnlyList<Position> heroes = run.LivingHeroPositions;
 
         // The run ends this turn once the mobs have played: deaths are dated with it.
         int turn = run.Turn + 1;
-        Discover(run, floor, hero);
+        foreach (Position hero in heroes)
+        {
+            Discover(run, floor, hero);
+        }
 
-        DistanceFields fields = new(floor, hero);
+        DistanceFields fields = new(floor, heroes);
         List<RunMob> active = [.. run.Mobs.Where(mob => mob.IsActive)];
         AggroMobsInRange(run, active, fields.Walking, rules);
 
         // Walking into the glow a mage announced is a contact too: the fight starts before the
         // mage can pick another tile.
-        List<RunMob> mages = [.. active.Where(mob => mob.Teleport == hero)];
+        List<RunMob> mages =
+        [
+            .. active.Where(mob => mob.Teleport is Position landing && heroes.Contains(landing)),
+        ];
         if (!engage)
         {
             foreach (RunMob mage in mages)
@@ -46,7 +52,8 @@ internal static class MobTurn
         }
 
         bool IsFree(Position tile) =>
-            tile != hero && !active.Any(other => other.IsActive && other.Position == tile);
+            !heroes.Contains(tile)
+            && !active.Any(other => other.IsActive && other.Position == tile);
 
         foreach (RunMob mob in active.Where(mob => mob.IsActive && !mages.Contains(mob)))
         {
@@ -63,7 +70,9 @@ internal static class MobTurn
         if (!engage)
         {
             // Stub mode: a contact kills the mob in place of a fight.
-            foreach (RunMob mob in active.Where(mob => mob.Position.DistanceTo(hero) <= 1))
+            foreach (
+                RunMob mob in active.Where(mob => NearestHeroDistance(mob.Position, heroes) <= 1)
+            )
             {
                 mob.Kill(turn);
             }
@@ -76,15 +85,31 @@ internal static class MobTurn
         [
             .. active
                 .Where(mob =>
-                    mob.IsActive && mob.Position.DistanceTo(hero) <= encounters!.EngageRadius
+                    mob.IsActive
+                    && NearestHeroDistance(mob.Position, heroes) <= encounters!.EngageRadius
                 )
                 .Union(mages),
         ];
         if (engaged.Count > 0)
         {
-            run.StartEncounter(EncounterTrigger.Collision, engaged, null, floor, encounters!, turn);
+            // The fight is told from where the hero closest to it stands.
+            Position origin = heroes
+                .OrderBy(hero => engaged.Min(mob => mob.Position.DistanceTo(hero)))
+                .First();
+            run.StartEncounter(
+                EncounterTrigger.Collision,
+                engaged,
+                null,
+                floor,
+                encounters!,
+                turn,
+                origin
+            );
         }
     }
+
+    private static int NearestHeroDistance(Position tile, IReadOnlyList<Position> heroes) =>
+        heroes.Min(hero => tile.DistanceTo(hero));
 
     /// <summary>
     /// Mobs in range turn to aggro: within their aggro range in steps, or, with no range,
@@ -125,7 +150,7 @@ internal static class MobTurn
         if (mob.IsAggro && behaviour.Step == MobStep.Teleport)
         {
             // Announces on the turn before its action, so it acts off-cadence too.
-            Teleport(mob, floor, fields.Walking, behaviour, fields.Hero, isFree);
+            Teleport(mob, floor, fields.Walking, behaviour, fields.Heroes, isFree);
             return;
         }
 
@@ -173,16 +198,16 @@ internal static class MobTurn
     /// and as the crow flies (diagonals included) for the mobs that fly, worked out only when
     /// one of them needs it.
     /// </summary>
-    private sealed class DistanceFields(DungeonFloor floor, Position hero)
+    private sealed class DistanceFields(DungeonFloor floor, IReadOnlyList<Position> heroes)
     {
         private DistanceField? _flying;
 
-        public Position Hero => hero;
+        public IReadOnlyList<Position> Heroes => heroes;
 
-        public DistanceField Walking { get; } = DistanceField.From(floor, hero, diagonal: false);
+        public DistanceField Walking { get; } = DistanceField.From(floor, heroes, diagonal: false);
 
         public DistanceField For(bool diagonal) =>
-            diagonal ? _flying ??= DistanceField.From(floor, hero, diagonal: true) : Walking;
+            diagonal ? _flying ??= DistanceField.From(floor, heroes, diagonal: true) : Walking;
     }
 
     /// <summary>A room is discovered when a hero stands in it or on one of its doors.</summary>
@@ -217,7 +242,7 @@ internal static class MobTurn
         DungeonFloor floor,
         DistanceField field,
         MobBehaviour behaviour,
-        Position hero,
+        IReadOnlyList<Position> heroes,
         Func<Position, bool> isFree
     )
     {
@@ -231,13 +256,13 @@ internal static class MobTurn
             else
             {
                 mob.Announce(
-                    JumpTarget(mob, floor, field, behaviour.TeleportDistance, hero, isFree)
+                    JumpTarget(mob, floor, field, behaviour.TeleportDistance, heroes, isFree)
                 );
             }
         }
         else if (behaviour.ActsOn(mob.Tick + 1))
         {
-            mob.Announce(JumpTarget(mob, floor, field, behaviour.TeleportDistance, hero, isFree));
+            mob.Announce(JumpTarget(mob, floor, field, behaviour.TeleportDistance, heroes, isFree));
         }
     }
 
@@ -252,7 +277,7 @@ internal static class MobTurn
         DungeonFloor floor,
         DistanceField towardHero,
         int distance,
-        Position hero,
+        IReadOnlyList<Position> heroes,
         Func<Position, bool> isFree
     )
     {
@@ -267,12 +292,12 @@ internal static class MobTurn
                 if (
                     reach.To(tile) is >= 1 and int jump
                     && jump <= distance
-                    && tile != hero
+                    && !heroes.Contains(tile)
                     && isFree(tile)
                     && towardHero.To(tile) is int steps
                 )
                 {
-                    (int, int) score = (steps, tile.DistanceTo(hero));
+                    (int, int) score = (steps, NearestHeroDistance(tile, heroes));
                     if (score.CompareTo(bestScore) < 0)
                     {
                         best = tile;

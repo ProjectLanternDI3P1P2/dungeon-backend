@@ -30,6 +30,13 @@ service DungeonRunService {
   // Player authorizes the session creator before calling. Retrying an abandoned run
   // returns the same result; a won or lost run is never overwritten.
   rpc AbandonDungeonRun (AbandonDungeonRunRequest) returns (AbandonDungeonRunResponse);
+
+  // A member leaves a group run that goes on without them: their heroes leave the floor and are
+  // free for another run. Player authorizes the member before calling. Retrying is safe.
+  //
+  // Errors:
+  // - FAILED_PRECONDITION while a fight is unresolved.
+  rpc LeaveDungeonRun (LeaveDungeonRunRequest) returns (LeaveDungeonRunResponse);
 }
 
 message AbandonDungeonRunRequest {
@@ -39,6 +46,17 @@ message AbandonDungeonRunRequest {
 
 message AbandonDungeonRunResponse {
   bool abandoned = 1;
+}
+
+message LeaveDungeonRunRequest {
+  string game_session_id = 1;
+  string run_id = 2;
+  string player_id = 3;
+}
+
+message LeaveDungeonRunResponse {
+  // False when the run had already ended.
+  bool left = 1;
 }
 
 message CreateDungeonRunRequest {

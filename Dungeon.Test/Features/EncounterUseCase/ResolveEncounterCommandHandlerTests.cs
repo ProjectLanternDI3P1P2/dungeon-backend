@@ -133,8 +133,11 @@ public sealed class ResolveEncounterCommandHandlerTests
         combat
             .Participants.Should()
             .ContainSingle(hero =>
-                hero.PlayerId == PlayerId.ToString() && hero.HeroId == HeroId.ToString()
+                hero.PlayerId == PlayerId.ToString()
+                && hero.HeroId == HeroId.ToString()
+                && hero.KnockedOut == (outcome == EncounterOutcome.Lost)
             );
+        combat.PartySize.Should().Be(1);
     }
 
     [Fact]

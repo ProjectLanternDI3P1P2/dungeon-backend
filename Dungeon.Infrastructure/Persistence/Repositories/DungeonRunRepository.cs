@@ -18,6 +18,19 @@ public sealed class DungeonRunRepository(DungeonDbContext dbContext) : IDungeonR
             .SingleOrDefaultAsync(run => run.Id == runId, cancellationToken);
     }
 
+    public async Task<IReadOnlyList<Guid>> ListGateDueAsync(
+        DateTimeOffset now,
+        int limit,
+        CancellationToken cancellationToken
+    ) =>
+        await dbContext
+            .DungeonRuns.AsNoTracking()
+            .Where(run => run.GateDeadline <= now && run.Status == DungeonRunStatus.Active)
+            .OrderBy(run => run.GateDeadline)
+            .Take(limit)
+            .Select(run => run.Id)
+            .ToListAsync(cancellationToken);
+
     public async Task<DungeonRun?> FindLatestBySeedAsync(
         Seed seed,
         CancellationToken cancellationToken
@@ -54,16 +67,25 @@ public sealed class DungeonRunRepository(DungeonDbContext dbContext) : IDungeonR
         }
 
         Guid[] wanted = [.. heroIds];
-        List<List<Guid>> parties = await dbContext
+        var runs = await dbContext
             .DungeonRuns.AsNoTracking()
             .Where(run =>
                 run.Status == DungeonRunStatus.Active
                 && EF.Property<List<Guid>>(run, HeroIdsField).Any(heroId => wanted.Contains(heroId))
             )
-            .Select(run => EF.Property<List<Guid>>(run, HeroIdsField))
+            .Select(run => new
+            {
+                Party = EF.Property<List<Guid>>(run, HeroIdsField),
+                Present = run.Participants.Select(participant => participant.HeroId).ToList(),
+            })
             .ToListAsync(cancellationToken);
 
-        return [.. parties.SelectMany(party => party).Intersect(wanted)];
+        // A hero that left its run is free; a run stored without a roster only has the party.
+        return
+        [
+            .. runs.SelectMany(run => run.Present.Count > 0 ? run.Present : run.Party)
+                .Intersect(wanted),
+        ];
     }
 
     public async Task LockGameSessionAsync(Guid gameSessionId, CancellationToken cancellationToken)
