@@ -649,6 +649,44 @@ public sealed class DungeonRun
         Turn++;
     }
 
+    /// <summary>
+    /// The heroes of a player leave the run, which goes on for the others. <see cref="HeroIds"/>
+    /// keeps them: the party the run started with sets the group experience (ADR-GLOB-015).
+    /// </summary>
+    /// <returns>False when the run is already over.</returns>
+    public bool Leave(Guid playerId, DateTimeOffset now)
+    {
+        if (Status != DungeonRunStatus.Active)
+        {
+            return false;
+        }
+
+        if (!_participants.Exists(member => member.PlayerId == playerId))
+        {
+            return true;
+        }
+
+        RequireExploring();
+        _participants.RemoveAll(member => member.PlayerId == playerId);
+
+        // Nobody left standing: the ghosts that remain can neither fight nor open the gate.
+        if (_participants.TrueForAll(member => member.IsGhost))
+        {
+            Status = DungeonRunStatus.Lost;
+        }
+        else if (!_participants.Exists(member => member.AtGate))
+        {
+            GateDeadline = null;
+        }
+        else if (_participants.TrueForAll(member => member.IsGhost || member.AtGate))
+        {
+            GateDeadline = now;
+        }
+
+        Turn++;
+        return true;
+    }
+
     private RunEncounter RequireEncounter(Guid encounterId) =>
         _encounters.SingleOrDefault(encounter => encounter.Id == encounterId)
         ?? throw new EncounterNotFoundException(Id, encounterId, "no such encounter in this run");

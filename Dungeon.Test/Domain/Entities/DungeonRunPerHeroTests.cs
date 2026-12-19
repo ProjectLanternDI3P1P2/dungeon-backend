@@ -32,6 +32,44 @@ public sealed class DungeonRunPerHeroTests
     private static RunParticipant Hero(DungeonRun run, PartyMember member) =>
         run.Participants.Single(participant => participant.HeroId == member.HeroId);
 
+    // ---- leaving
+
+    [Fact]
+    public void Leave_AMember_TakesTheirHeroOutAndTheRunGoesOn()
+    {
+        (DungeonRun run, _) = Room("H.....");
+
+        run.Leave(Second.PlayerId, Now).Should().BeTrue();
+
+        run.Participants.Should().ContainSingle().Which.HeroId.Should().Be(First.HeroId);
+        run.IsParticipant(Second.PlayerId).Should().BeFalse();
+        run.HeroIds.Should().HaveCount(2, "the party the run started with sets the experience");
+        run.Status.Should().Be(DungeonRunStatus.Active);
+        run.Turn.Should().Be(1);
+    }
+
+    [Fact]
+    public void Leave_Twice_ChangesNothingMore()
+    {
+        (DungeonRun run, _) = Room("H.....");
+
+        run.Leave(Second.PlayerId, Now);
+        run.Leave(Second.PlayerId, Now).Should().BeTrue();
+
+        run.Turn.Should().Be(1);
+    }
+
+    [Fact]
+    public void Leave_AnAbandonedRun_IsRefusedWithoutAChange()
+    {
+        (DungeonRun run, _) = Room("H.....");
+        run.Abandon();
+
+        run.Leave(Second.PlayerId, Now).Should().BeFalse();
+
+        run.Participants.Should().HaveCount(2);
+    }
+
     // ---- walking
 
     [Fact]
