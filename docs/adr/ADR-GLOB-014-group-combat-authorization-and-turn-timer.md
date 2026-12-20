@@ -15,16 +15,20 @@ next command or `JoinCombat` arrives, so an absent player blocks everyone.
 
 **Who fights.** One encounter opens one combat. Its participants are **all living
 heroes of the run, wherever they stand** in the dungeon. Knocked-out heroes
-(ghosts) are not participants. At most four heroes fight; monster stats keep
+(ghosts) are not participants; their players are taken to the combat as
+spectators. At most four heroes fight; monster stats keep
 scaling with the group size.
 
 **Authorization.** `CreateCombat` carries the owning `player_id` of each
 participant (additive field, ADR-GLOB-007). Combat then enforces:
 
 - `JoinCombat` is refused unless the authenticated user owns at least one
-  participant;
+  participant, or is one of the `spectator_player_ids` of `CreateCombat`;
 - `SubmitAction` and `PassTurn` are refused unless the `actorId` hero belongs to
   the authenticated user.
+
+**Monster targets.** A monster goes for the hero with the smallest share of its
+hit points left 40% of the time, and for any living hero otherwise.
 
 **Active turn timer.** A background worker, safe with several pods, passes the
 turn of any fighter whose deadline is over, with the same idempotent command path
