@@ -103,7 +103,7 @@ public sealed class DungeonHubRosterIntegrationTests : IAsyncLifetime
         HubConnection second = await ConnectAsync(secondPlayer);
         GetDungeonRunByIdResult run = (await JoinAsync(first, runId)).Snapshot!;
         await JoinAsync(second, runId);
-        TaskCompletionSource<GetDungeonRunByIdResult> firstReceived = Listen(first);
+        TaskCompletionSource<GetDungeonRunByIdResult> firstReceived = Listen(first, run.Turn);
         TaskCompletionSource<GetDungeonRunByIdResult> secondReceived = Listen(second);
         string direction = await FindFloorStepAsync(run);
 
@@ -507,14 +507,21 @@ public sealed class DungeonHubRosterIntegrationTests : IAsyncLifetime
             TestContext.Current.CancellationToken
         );
 
-    private static TaskCompletionSource<GetDungeonRunByIdResult> Listen(HubConnection connection)
+    private static TaskCompletionSource<GetDungeonRunByIdResult> Listen(
+        HubConnection connection,
+        int afterTurn = -1
+    )
     {
         TaskCompletionSource<GetDungeonRunByIdResult> received = new(
             TaskCreationOptions.RunContinuationsAsynchronously
         );
         connection.On<GetDungeonRunByIdResult>(
             nameof(IDungeonClient.DungeonStateChanged),
-            snapshot => received.TrySetResult(snapshot)
+            snapshot =>
+            {
+                if (snapshot.Turn > afterTurn)
+                    received.TrySetResult(snapshot);
+            }
         );
         return received;
     }

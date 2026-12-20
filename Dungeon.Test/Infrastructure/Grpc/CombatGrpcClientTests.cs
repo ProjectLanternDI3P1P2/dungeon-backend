@@ -16,6 +16,7 @@ public class CombatGrpcClientTests
     {
         // Arrange
         Guid combatId = Guid.NewGuid();
+        Guid playerId = Guid.NewGuid();
         CreateCombatRequest? sent = null;
         Mock<CombatService.CombatServiceClient> service = new();
         service
@@ -43,7 +44,7 @@ public class CombatGrpcClientTests
             2,
             1,
             false,
-            [new CombatEncounterHero(Guid.NewGuid(), null, null)],
+            [new CombatEncounterHero(Guid.NewGuid(), null, null, playerId)],
             [new CombatEncounterMonster(Guid.NewGuid(), false)],
             3
         );
@@ -57,5 +58,6 @@ public class CombatGrpcClientTests
         // Assert
         result.Should().Be(combatId);
         sent!.DungeonLevel.Should().Be(3);
+        sent.Participants.Single().PlayerId.Should().Be(playerId.ToString("D"));
     }
 }

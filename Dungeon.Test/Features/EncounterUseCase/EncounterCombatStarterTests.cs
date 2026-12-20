@@ -70,6 +70,57 @@ public sealed class EncounterCombatStarterTests
     }
 
     [Fact]
+    public async Task StartPending_Roster_SendsTheOwnerOfEveryHero()
+    {
+        var second = new PartyMember(Guid.NewGuid(), Guid.NewGuid());
+        var first = new PartyMember(Guid.NewGuid(), HeroId);
+        DungeonRun run = RunInContact([first, second]);
+        CombatEncounterRequest? sent = null;
+        _combat
+            .Setup(gateway =>
+                gateway.CreateCombatAsync(
+                    It.IsAny<CombatEncounterRequest>(),
+                    It.IsAny<CancellationToken>()
+                )
+            )
+            .Callback<CombatEncounterRequest, CancellationToken>((request, _) => sent = request)
+            .ReturnsAsync(Guid.NewGuid());
+
+        await _starter.StartPendingAsync(run.Id, TestContext.Current.CancellationToken);
+
+        sent!
+            .Heroes.ToDictionary(hero => hero.HeroId, hero => hero.PlayerId)
+            .Should()
+            .Equal(
+                new Dictionary<Guid, Guid>
+                {
+                    [first.HeroId] = first.PlayerId,
+                    [second.HeroId] = second.PlayerId,
+                }
+            );
+    }
+
+    [Fact]
+    public async Task StartPending_HeroWithoutPlayer_SendsAnEmptyIdForCombatToRefuse()
+    {
+        DungeonRun run = RunInContact();
+        CombatEncounterRequest? sent = null;
+        _combat
+            .Setup(gateway =>
+                gateway.CreateCombatAsync(
+                    It.IsAny<CombatEncounterRequest>(),
+                    It.IsAny<CancellationToken>()
+                )
+            )
+            .Callback<CombatEncounterRequest, CancellationToken>((request, _) => sent = request)
+            .ReturnsAsync(Guid.NewGuid());
+
+        await _starter.StartPendingAsync(run.Id, TestContext.Current.CancellationToken);
+
+        sent!.Heroes.Should().ContainSingle().Which.PlayerId.Should().Be(Guid.Empty);
+    }
+
+    [Fact]
     public async Task StartPending_CombatUnavailable_MarksTheEncounterFailedNeverWon()
     {
         DungeonRun run = RunInContact();
@@ -123,7 +174,50 @@ public sealed class EncounterCombatStarterTests
         _combat.VerifyNoOtherCalls();
     }
 
-    private DungeonRun RunInContact()
+    [Fact]
+    public async Task StartPending_AGhost_DoesNotFight()
+    {
+        var living = new PartyMember(Guid.NewGuid(), HeroId);
+        var ghost = new PartyMember(Guid.NewGuid(), Guid.NewGuid());
+        GeneratedDungeon dungeon = DungeonTestData.Arena(
+            ["#######", "#Hz...#", "#######"],
+            new RoomBounds(1, 1, 5, 1)
+        );
+        DungeonRun run = DungeonRun.Start(
+            Guid.NewGuid(),
+            Guid.NewGuid(),
+            dungeon,
+            DateTimeOffset.UtcNow,
+            party: [living, ghost]
+        );
+        run.Participants.Single(hero => hero.HeroId == ghost.HeroId).Keep(0, 0);
+        run.MoveHero(
+            Direction.East,
+            dungeon,
+            MobRules.Default,
+            new EncounterRules(EncounterMode.Combat, 1, 6),
+            living.PlayerId
+        );
+        _repository
+            .Setup(repository => repository.GetByIdAsync(run.Id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(run);
+        CombatEncounterRequest? sent = null;
+        _combat
+            .Setup(gateway =>
+                gateway.CreateCombatAsync(
+                    It.IsAny<CombatEncounterRequest>(),
+                    It.IsAny<CancellationToken>()
+                )
+            )
+            .Callback<CombatEncounterRequest, CancellationToken>((request, _) => sent = request)
+            .ReturnsAsync(Guid.NewGuid());
+
+        await _starter.StartPendingAsync(run.Id, TestContext.Current.CancellationToken);
+
+        sent!.Heroes.Should().ContainSingle().Which.HeroId.Should().Be(HeroId);
+    }
+
+    private DungeonRun RunInContact(IReadOnlyList<PartyMember>? party = null)
     {
         GeneratedDungeon dungeon = DungeonTestData.Arena(
             ["#######", "#Hz...#", "#######"],
@@ -134,7 +228,8 @@ public sealed class EncounterCombatStarterTests
             Guid.NewGuid(),
             dungeon,
             DateTimeOffset.UtcNow,
-            sandboxHeroIds: [HeroId],
+            party: party,
+            sandboxHeroIds: party is null ? [HeroId] : null,
             dungeonLevel: 3
         );
         run.MoveHero(

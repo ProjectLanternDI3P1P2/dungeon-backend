@@ -32,7 +32,11 @@ public sealed class CombatGrpcClient(
         };
         foreach (CombatEncounterHero hero in request.Heroes)
         {
-            var participant = new EncounterParticipant { HeroId = hero.HeroId.ToString() };
+            var participant = new EncounterParticipant
+            {
+                HeroId = hero.HeroId.ToString(),
+                PlayerId = hero.PlayerId.ToString(),
+            };
             if (hero.CurrentHp is int hp)
             {
                 participant.CurrentHp = hp;

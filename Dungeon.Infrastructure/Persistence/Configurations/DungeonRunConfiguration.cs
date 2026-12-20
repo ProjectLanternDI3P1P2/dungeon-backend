@@ -51,6 +51,9 @@ public class DungeonRunConfiguration : IEntityTypeConfiguration<DungeonRun>
 
         builder.Ignore(run => run.HeroPosition);
 
+        // The countdown of the gate down: the timer looks for the runs whose one is over.
+        builder.HasIndex(run => run.GateDeadline).HasFilter("\"GateDeadline\" IS NOT NULL");
+
         builder.Ignore(run => run.Settings);
 
         builder.HasIndex(run => run.Seed);
@@ -85,6 +88,7 @@ public class DungeonRunConfiguration : IEntityTypeConfiguration<DungeonRun>
                 participant.WithOwner().HasForeignKey("DungeonRunId");
                 participant.HasKey("DungeonRunId", nameof(RunParticipant.HeroId));
                 participant.Property(p => p.HeroId).ValueGeneratedNever();
+                participant.Ignore(p => p.Position);
             }
         );
         builder.Navigation(run => run.Participants).UsePropertyAccessMode(PropertyAccessMode.Field);

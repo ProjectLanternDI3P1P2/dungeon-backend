@@ -1,4 +1,5 @@
 using System.IO.Compression;
+using Dungeon.Application.Services;
 using Dungeon.Presentation.Extensions.LogExtension;
 using Dungeon.Presentation.Grpc.Interceptors;
 using Dungeon.Presentation.Hubs;
@@ -84,6 +85,9 @@ public static class BuilderExtension
             options.Interceptors.Add<GrpcExceptionInterceptor>();
         });
         var signalR = builder.Services.AddSignalR();
+        // The gate countdown is also played by a timer; off for tests, which play it by hand.
+        if (builder.Configuration.GetValue("GateTimer:Enabled", true))
+            builder.Services.AddHostedService<GateTimerWorker>();
         string? redisConnectionString = builder.Configuration.GetConnectionString("Redis");
         if (!string.IsNullOrWhiteSpace(redisConnectionString))
         {
@@ -95,6 +99,14 @@ public static class BuilderExtension
         }
         builder.Services.Configure<DungeonHubOptions>(
             builder.Configuration.GetSection(DungeonHubOptions.SectionName)
+        );
+        DungeonHubOptions hubOptions = builder
+            .Configuration.GetSection(DungeonHubOptions.SectionName)
+            .Get<DungeonHubOptions>()
+            ?? new DungeonHubOptions();
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(hubOptions.ReconnectionGraceSeconds);
+        builder.Services.AddSingleton(
+            new PresenceRules(TimeSpan.FromSeconds(hubOptions.ReconnectionGraceSeconds))
         );
 
         ConfigureLogger(builder);

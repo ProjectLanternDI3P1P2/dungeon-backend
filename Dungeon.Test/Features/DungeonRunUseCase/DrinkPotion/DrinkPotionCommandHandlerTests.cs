@@ -99,6 +99,10 @@ public sealed class DrinkPotionCommandHandlerTests
     }
 
     [Fact]
+    public Task Handle_GhostCannotReviveWithAPotion() =>
+        RefusesBeforeRewardsAsync<GhostCannotInteractException>(Command(PartyRun(hp: 0, mana: 60)));
+
+    [Fact]
     public Task Handle_BothGaugesFull_TakesNoPotion() =>
         RefusesBeforeRewardsAsync<PotionRefusedException>(Command(PartyRun(hp: 100, mana: 60)));
 
@@ -195,7 +199,7 @@ public sealed class DrinkPotionCommandHandlerTests
             Guid.NewGuid(),
             EncounterOutcome.Fled,
             [
-                new HeroFinalState(LeaderHeroId, hp, mana, false),
+                new HeroFinalState(LeaderHeroId, Math.Max(1, hp), mana, false),
                 new HeroFinalState(HeroId, hp, mana, false),
             ],
             [],

@@ -15,6 +15,10 @@ public class DungeonDbContext(DbContextOptions<DungeonDbContext> options) : DbCo
 
     public virtual DbSet<OutboxMessage> OutboxMessages { get; set; }
 
+    public DbSet<Presence.RunConnection> RunConnections => Set<Presence.RunConnection>();
+
+    public DbSet<Presence.RunPresence> RunPresence => Set<Presence.RunPresence>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         // Applique toutes les configurations d'entités automatiquement

@@ -122,3 +122,12 @@ run) : le front les fait glisser jusque-là avant de les effacer.
 ## 9. Hors périmètre
 
 Multijoueur, vrai combat (US déclenchement).
+
+## Plusieurs héros (ADR-GLOB-013)
+
+Avec un groupe, les mobs ne visent plus « le héros » mais **le héros vivant le plus proche** : leurs
+distances (à pied, et à vol d'oiseau pour les chauves-souris) se calculent depuis toutes les places
+des héros vivants à la fois. Un mage saute vers la case la plus proche du héros le plus proche et
+n'atterrit sur aucun héros. Un contact avec un héros quelconque déclenche la rencontre, racontée
+depuis la place du héros le plus proche du groupe de mobs. Les fantômes ne comptent pour personne : on
+ne les poursuit pas, ils ne déclenchent rien.
