@@ -14,6 +14,7 @@ public interface ICombatGateway
 /// <param name="EncounterId">Idempotency key of the call (command id).</param>
 /// <param name="Floor">1-based floor (Combat's convention).</param>
 /// <param name="DungeonLevel">The run's dungeon level: monsters grow with NG+ = level - 1.</param>
+/// <param name="SpectatorPlayerIds">Players whose hero is a ghost: they watch the fight.</param>
 public sealed record CombatEncounterRequest(
     Guid EncounterId,
     Guid RunId,
@@ -23,7 +24,8 @@ public sealed record CombatEncounterRequest(
     bool IsBoss,
     IReadOnlyList<CombatEncounterHero> Heroes,
     IReadOnlyList<CombatEncounterMonster> Monsters,
-    int DungeonLevel
+    int DungeonLevel,
+    IReadOnlyList<Guid> SpectatorPlayerIds
 );
 
 /// <param name="PlayerId">Player who owns the hero; Combat lets only that player act with it.</param>

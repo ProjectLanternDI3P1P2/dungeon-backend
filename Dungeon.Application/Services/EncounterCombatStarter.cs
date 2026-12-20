@@ -41,7 +41,7 @@ public sealed class EncounterCombatStarter(
             encounter.RoomId ?? 0,
             encounter.Trigger == EncounterTrigger.Boss,
             [
-                // Every living hero fights, wherever it stands; a ghost takes no part.
+                // Every living hero fights, wherever it stands; a ghost only watches.
                 .. run
                     .Participants.Where(participant => !participant.IsGhost)
                     .Select(participant => new CombatEncounterHero(
@@ -62,7 +62,13 @@ public sealed class EncounterCombatStarter(
                 ),
                 .. encounter.MobElementIds.Select(id => new CombatEncounterMonster(id, false)),
             ],
-            run.DungeonLevel
+            run.DungeonLevel,
+            [
+                .. run
+                    .Participants.Where(participant => participant.IsGhost)
+                    .Select(participant => participant.PlayerId)
+                    .OfType<Guid>(),
+            ]
         );
 
         try

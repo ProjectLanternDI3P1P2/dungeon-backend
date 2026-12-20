@@ -42,6 +42,9 @@ message CreateCombatRequest {
   // 1-based dungeon level of the run, raised by Player after each dungeon won.
   // Monsters grow with NG+ = dungeon_level - 1. Absent: 1.
   optional int32 dungeon_level = 10;
+  // RFC 4122 textual UUIDs of the players of the run whose hero is knocked out, owned by
+  // Player. They may join the combat to watch it, never act in it.
+  repeated string spectator_player_ids = 11;
 }
 
 message EncounterParticipant {

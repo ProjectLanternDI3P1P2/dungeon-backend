@@ -61,6 +61,8 @@ public sealed class CombatGrpcClient(
             );
         }
 
+        message.SpectatorPlayerIds.AddRange(request.SpectatorPlayerIds.Select(id => id.ToString()));
+
         try
         {
             CreateCombatResponse response = await client.CreateCombatAsync(

@@ -12,11 +12,12 @@ namespace Dungeon.Test.Infrastructure.Grpc;
 public class CombatGrpcClientTests
 {
     [Fact]
-    public async Task CreateCombatAsync_SendsTheRunDungeonLevel()
+    public async Task CreateCombatAsync_SendsTheRunDungeonLevelThePlayersAndTheSpectators()
     {
         // Arrange
         Guid combatId = Guid.NewGuid();
         Guid playerId = Guid.NewGuid();
+        Guid spectatorId = Guid.NewGuid();
         CreateCombatRequest? sent = null;
         Mock<CombatService.CombatServiceClient> service = new();
         service
@@ -46,7 +47,8 @@ public class CombatGrpcClientTests
             false,
             [new CombatEncounterHero(Guid.NewGuid(), null, null, playerId)],
             [new CombatEncounterMonster(Guid.NewGuid(), false)],
-            3
+            3,
+            [spectatorId]
         );
 
         // Act
@@ -59,5 +61,6 @@ public class CombatGrpcClientTests
         result.Should().Be(combatId);
         sent!.DungeonLevel.Should().Be(3);
         sent.Participants.Single().PlayerId.Should().Be(playerId.ToString("D"));
+        sent.SpectatorPlayerIds.Should().Equal(spectatorId.ToString("D"));
     }
 }
