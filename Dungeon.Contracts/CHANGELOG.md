@@ -1,5 +1,14 @@
 # Changelog
 
+## [12.0.0](https://github.com/ProjectLanternDI3P1P2/dungeon-backend/compare/contracts-v11.0.0...contracts-v12.0.0) (2026-12-20)
+
+
+### Added
+
+* **dungeon:** let a member leave a run that goes on for the others ([57c7cce](https://github.com/ProjectLanternDI3P1P2/dungeon-backend/commit/57c7cce5b1d66ec9d07f1b8b9fe8be1b4ab53765))
+* **dungeon:** per-hero exploration and gate for groups ([db66137](https://github.com/ProjectLanternDI3P1P2/dungeon-backend/commit/db66137d1780d502cef6fccecb0d3ebaa42ac0d0))
+* **dungeon:** tell Rewards who fell and how many started a run ([a01943d](https://github.com/ProjectLanternDI3P1P2/dungeon-backend/commit/a01943d6830f79fc8cfcb6465baa6ddd533caafb))
+
 ## [11.0.0](https://github.com/ProjectLanternDI3P1P2/dungeon-backend/compare/contracts-v10.0.0...contracts-v11.0.0) (2026-12-16)
 
 
