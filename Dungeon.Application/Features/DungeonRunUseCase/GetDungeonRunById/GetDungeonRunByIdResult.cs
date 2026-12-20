@@ -17,7 +17,18 @@ public sealed class GetDungeonRunByIdResult
     public int DungeonLevel { get; init; }
     public int FloorCount { get; init; }
     public int CurrentFloor { get; init; }
+
+    /// <summary>
+    /// Where the first hero standing is: what a client that knows one hero reads. Every hero has
+    /// its own place in <see cref="Heroes"/>.
+    /// </summary>
     public PositionResult Hero { get; init; } = new(0, 0);
+
+    /// <summary>
+    /// When the gate takes the whole party down (UTC), once a hero stands in it; null otherwise.
+    /// The heroes who are not in the gate by then are carried along.
+    /// </summary>
+    public DateTimeOffset? GateDeadline { get; init; }
     public int Turn { get; init; }
 
     /// <summary>The boss of the current floor is defeated: the gate down is open.</summary>
@@ -59,15 +70,23 @@ public sealed class GetDungeonRunByIdResult
     /// </summary>
     public bool CombatEnabled { get; init; }
 
-    /// <summary>The heroes of the party and the hit points and mana they have left.</summary>
+    /// <summary>The heroes of the party: their hit points and mana, their place, ghost and gate state.</summary>
     public IReadOnlyList<HeroStateResult> Heroes { get; init; } = [];
 
+    /// <summary>
+    /// The members of the party (roster) and their presence on the hub; empty for a run without a
+    /// roster.
+    /// </summary>
+    public IReadOnlyList<PartyMemberResult> Party { get; init; } = [];
+
     /// <param name="dungeon">The dungeon of the run, rebuilt from its seed.</param>
+    /// <param name="party">The members and their presence; empty when omitted.</param>
     /// <param name="encounterRules">How contacts become fights; Stub when omitted.</param>
     public static GetDungeonRunByIdResult From(
         DungeonRun run,
         GeneratedDungeon dungeon,
-        EncounterRules? encounterRules = null
+        EncounterRules? encounterRules = null,
+        IReadOnlyList<PartyMemberResult>? party = null
     )
     {
         DungeonFloor floor = dungeon.Floors[run.CurrentFloor];
@@ -84,6 +103,7 @@ public sealed class GetDungeonRunByIdResult
             FloorCount = run.FloorCount,
             CurrentFloor = run.CurrentFloor,
             Hero = PositionResult.From(run.HeroPosition),
+            GateDeadline = run.GateDeadline,
             Turn = run.Turn,
             FloorBossDefeated = run.IsFloorBossDefeated,
             CurrentRoomId = floor.GetRoomId(run.HeroPosition),
@@ -108,6 +128,7 @@ public sealed class GetDungeonRunByIdResult
                 ? EncounterResult.From(encounter)
                 : null,
             Heroes = [.. run.Participants.Select(HeroStateResult.From)],
+            Party = party ?? [],
             CombatEnabled = run.CombatRules(encounterRules) is not null,
         };
     }

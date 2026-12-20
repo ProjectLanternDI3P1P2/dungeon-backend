@@ -298,4 +298,80 @@ public sealed class DungeonRunPersistenceTests : IAsyncLifetime
 
     private static Direction FirstOpenDirection(DungeonFloor floor, Position from) =>
         Enum.GetValues<Direction>().First(direction => floor.IsWalkable(from.Step(direction)));
+
+    [Fact]
+    public async Task SaveThenLoad_KeepsEachHerosPlaceGateAndGhostState()
+    {
+        // Arrange: the first hero waits in the gate, the second still walks, the third is a ghost.
+        var first = new PartyMember(Guid.NewGuid(), Guid.NewGuid());
+        var second = new PartyMember(Guid.NewGuid(), Guid.NewGuid());
+        var third = new PartyMember(Guid.NewGuid(), Guid.NewGuid());
+        GeneratedDungeon dungeon = DungeonTestData.Generate(DungeonTestData.ReferenceSeed);
+        DungeonRun run = DungeonRun.Start(
+            Guid.NewGuid(),
+            Guid.NewGuid(),
+            dungeon,
+            DateTimeOffset.UtcNow,
+            party: [first, second, third]
+        );
+        DungeonFloor floor = dungeon.Floors[0];
+        DungeonTestData.WalkTo(
+            run,
+            dungeon,
+            floor.Elements.Single(element => element.Type == ElementType.Boss).Position
+        );
+        run.DefeatFloorBoss(dungeon);
+        Position below = DungeonTestData
+            .PositionsOf(floor, CellType.Gate)
+            .Single()
+            .Step(Direction.South);
+        DungeonTestData.WalkTo(run, dungeon, below);
+        DateTimeOffset now = new(2026, 12, 18, 12, 0, 0, TimeSpan.Zero);
+        run.Participants.Single(hero => hero.HeroId == third.HeroId).Keep(0, 0);
+        run.Participants.Single(hero => hero.HeroId == third.HeroId).MoveTo(new Position(3, 4));
+        run.MoveHero(
+            Direction.North,
+            dungeon,
+            MobRules.Default,
+            playerId: first.PlayerId,
+            now: now
+        );
+        await using (DungeonDbContext context = NewContext())
+        {
+            await new DungeonRunRepository(context).AddAsync(
+                run,
+                TestContext.Current.CancellationToken
+            );
+            await context.SaveChangesAsync(TestContext.Current.CancellationToken);
+        }
+
+        // Act
+        await using DungeonDbContext reading = NewContext();
+        var repository = new DungeonRunRepository(reading);
+        DungeonRun? loaded = await repository.GetByIdAsync(
+            run.Id,
+            TestContext.Current.CancellationToken
+        );
+        IReadOnlyList<Guid> dueSoon = await repository.ListGateDueAsync(
+            now.AddSeconds(5),
+            10,
+            TestContext.Current.CancellationToken
+        );
+        IReadOnlyList<Guid> due = await repository.ListGateDueAsync(
+            now.AddSeconds(10),
+            10,
+            TestContext.Current.CancellationToken
+        );
+
+        // Assert
+        RunParticipant inGate = loaded!.Participants.Single(hero => hero.HeroId == first.HeroId);
+        RunParticipant ghost = loaded.Participants.Single(hero => hero.HeroId == third.HeroId);
+        inGate.AtGate.Should().BeTrue();
+        inGate.Position.Should().Be(DungeonTestData.PositionsOf(floor, CellType.Gate).Single());
+        ghost.Position.Should().Be(new Position(3, 4));
+        ghost.IsGhost.Should().BeTrue();
+        loaded.GateDeadline.Should().Be(now + DungeonRun.GateWait);
+        dueSoon.Should().NotContain(run.Id);
+        due.Should().Contain(run.Id);
+    }
 }

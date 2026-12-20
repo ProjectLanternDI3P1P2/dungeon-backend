@@ -35,12 +35,14 @@ public static class CombatResolvedMessage
             Floor = encounter.Floor + 1,
             OccurredAt = Timestamp.FromDateTimeOffset(resolvedAt),
             Won = report.Outcome == EncounterOutcome.Won,
+            PartySize = Math.Max(run.HeroIds.Count, report.Heroes.Count),
             Participants =
             {
                 report.Heroes.Select(hero => new CombatParticipant
                 {
                     HeroId = hero.HeroId.ToString("D"),
                     PlayerId = owners[hero.HeroId]!.Value.ToString("D"),
+                    KnockedOut = !hero.IsStanding,
                 }),
             },
         };

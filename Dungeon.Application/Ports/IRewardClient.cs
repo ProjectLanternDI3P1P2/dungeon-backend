@@ -34,3 +34,10 @@ public interface IRewardClient
         CancellationToken cancellationToken
     );
 }
+
+/// <summary>
+/// Rewards refused or could not generate the loot. Nothing was opened: retrying the same
+/// command sends the same cause key, so Rewards never grants the chest twice.
+/// </summary>
+public sealed class RewardsUnavailableException(string message, Exception? innerException = null)
+    : Exception(message, innerException);

@@ -1,4 +1,5 @@
 using Dungeon.Application.Features.DungeonRunUseCase.GetDungeonRunById;
+using Dungeon.Application.Models;
 
 namespace Dungeon.Presentation.Hubs;
 
@@ -22,14 +23,27 @@ public sealed record SpawnMobRequest(Guid CommandId, Guid DungeonId, string Kind
 public sealed record RetryEncounterRequest(Guid CommandId, Guid DungeonId);
 
 /// <summary>
+/// Opens the chest on or next to the party. One opening per chest and run: the loot comes back
+/// in the answer to the opener, every member receives the new state.
+/// </summary>
+/// <param name="ElementId">The chest element (type item) of the current floor.</param>
+public sealed record OpenChestRequest(Guid CommandId, Guid DungeonId, Guid ElementId);
+
+/// <summary>
 /// The explicit answer of the Hub to every client call: accepted with the current snapshot
 /// or refused with the reason.
 /// </summary>
+/// <param name="Loot">The chest contents, in the answer to an accepted <c>OpenChest</c> only.</param>
+/// <param name="Notice">
+/// Something the player should know, e.g. after coming back later than the reconnection delay.
+/// </param>
 public sealed record DungeonCommandResult(
     Guid? CommandId,
     bool Accepted,
     DungeonCommandError? Error,
-    GetDungeonRunByIdResult? Snapshot
+    GetDungeonRunByIdResult? Snapshot,
+    ChestLoot? Loot = null,
+    string? Notice = null
 )
 {
     public static DungeonCommandResult Accept(Guid? commandId, GetDungeonRunByIdResult snapshot) =>

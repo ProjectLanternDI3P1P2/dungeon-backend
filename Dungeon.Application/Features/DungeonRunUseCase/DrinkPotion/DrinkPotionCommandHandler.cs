@@ -44,6 +44,11 @@ public sealed class DrinkPotionCommandHandler(
             ?? throw new PotionRefusedException(
                 "This run has no party of players: no hero can drink the potion."
             );
+        if (hero.IsGhost)
+        {
+            throw new GhostCannotInteractException(run.Id, hero.HeroId);
+        }
+
         HeroMaximums maximums = await heroMaximums.GetMaximumsAsync(hero.HeroId, cancellationToken);
         IReadOnlyList<PotionEffectKind> usefulEffects = hero.UsefulEffects(maximums);
         if (usefulEffects.Count == 0)

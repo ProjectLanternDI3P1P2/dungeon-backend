@@ -3,6 +3,7 @@ using Dungeon.Infrastructure;
 using Dungeon.Infrastructure.Persistence;
 using Dungeon.Infrastructure.Persistence.Seeding;
 using Dungeon.Presentation.Extensions;
+using Dungeon.Presentation.Hubs;
 using Microsoft.EntityFrameworkCore;
 
 bool migrateOnly = args.Contains("--migrate", StringComparer.Ordinal);
@@ -14,7 +15,9 @@ builder.ConfigureApi();
 
 builder
     .Services.AddInfrastructureServices(builder.Configuration, builder.Environment.IsDevelopment())
-    .AddApplicationServices();
+    .AddApplicationServices()
+    // Needs the presence store of the infrastructure.
+    .AddScoped<IRunPresenceTracker, RunPresenceTracker>();
 
 var app = builder.Build();
 

@@ -38,13 +38,27 @@ internal sealed class DistanceField
         Position origin,
         bool diagonal,
         Func<Position, bool>? allowed = null
+    ) => From(floor, [origin], diagonal, allowed);
+
+    /// <summary>
+    /// The distance to the nearest of several origins: the mobs of a party walk down it toward
+    /// the closest hero.
+    /// </summary>
+    public static DistanceField From(
+        DungeonFloor floor,
+        IReadOnlyCollection<Position> origins,
+        bool diagonal,
+        Func<Position, bool>? allowed = null
     )
     {
         int[] steps = new int[floor.Width * floor.Height];
         Array.Fill(steps, -1);
-        steps[origin.Y * floor.Width + origin.X] = 0;
+        foreach (Position origin in origins)
+        {
+            steps[origin.Y * floor.Width + origin.X] = 0;
+        }
 
-        Queue<Position> queue = new([origin]);
+        Queue<Position> queue = new(origins);
         while (queue.Count > 0)
         {
             Position current = queue.Dequeue();

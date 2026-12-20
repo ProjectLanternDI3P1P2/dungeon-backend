@@ -10,6 +10,8 @@ public sealed class PlayerRepository(DungeonDbContext dbContext) : IPlayerReposi
         await dbContext.Players.AddAsync(player, cancellationToken);
     }
 
+    public void AddOutboxMessage(OutboxMessage message) => dbContext.OutboxMessages.Add(message);
+
     public async Task<Player?> GetPlayerByIdAsync(
         Guid playerId,
         CancellationToken cancellationToken

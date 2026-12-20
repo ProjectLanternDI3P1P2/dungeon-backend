@@ -94,12 +94,37 @@ public sealed record EncounterResult(
         );
 }
 
-/// <summary>Hit points and mana a hero still has in the run; null: full (Player's values).</summary>
-public sealed record HeroStateResult(Guid HeroId, int? CurrentHp, int? CurrentMana)
+/// <summary>
+/// A hero of the run: the hit points and mana it still has (null: full, Player's values), where it
+/// stands on the floor, whether it is a ghost (knocked out) and whether it waits in the gate.
+/// </summary>
+public sealed record HeroStateResult(
+    Guid HeroId,
+    int? CurrentHp,
+    int? CurrentMana,
+    Guid? PlayerId = null,
+    int X = 0,
+    int Y = 0,
+    bool Ghost = false,
+    bool AtGate = false
+)
 {
     public static HeroStateResult From(RunParticipant participant) =>
-        new(participant.HeroId, participant.CurrentHp, participant.CurrentMana);
+        new(
+            participant.HeroId,
+            participant.CurrentHp,
+            participant.CurrentMana,
+            participant.PlayerId,
+            participant.X,
+            participant.Y,
+            participant.IsGhost,
+            participant.AtGate
+        );
 }
+
+/// <summary>A member of the party and whether they are with the others right now.</summary>
+/// <param name="Presence">connected, disconnected, absent or notJoined (see <c>PartyPresence</c>).</param>
+public sealed record PartyMemberResult(Guid PlayerId, Guid HeroId, string Presence);
 
 /// <summary>
 /// Names used on the wire for the dungeon enums, written out by hand (ADR-0033) so that
