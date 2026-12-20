@@ -143,7 +143,7 @@ public sealed class DungeonHubPartyMoveIntegrationTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task MoveHero_TwoMembersAtTheSameTime_AreSerialisedWithAnExplicitAnswer()
+    public async Task MoveHero_TwoMembersAtTheSameTime_BothWalk()
     {
         // Arrange (AC-3.5)
         HubConnection first = await ConnectAsync(firstPlayer);
@@ -151,29 +151,25 @@ public sealed class DungeonHubPartyMoveIntegrationTests : IAsyncLifetime
         GetDungeonRunByIdResult start = (await JoinAsync(first)).Snapshot!;
         await JoinAsync(second);
         string step = await FindStepOntoAsync(start, '.');
+        int there = Array.FindIndex(Directions, move => move.Name == step);
+        string back = Directions[(there + 2) % Directions.Length].Name;
 
-        // Act: two different commands, sent together.
-        DungeonCommandResult[] results = await Task.WhenAll(
-            MoveAsync(first, step),
-            MoveAsync(second, step)
-        );
-
-        // Assert: each is accepted, or refused with a reason; the run counts only the accepted.
-        results.Should().Contain(result => result.Accepted);
-        results
-            .Where(result => !result.Accepted)
-            .Should()
-            .OnlyContain(result =>
-                (
-                    result.Error!.Code == DungeonCommandErrorCodes.Conflict
-                    || result.Error.Code == DungeonCommandErrorCodes.Refused
-                ) && !string.IsNullOrWhiteSpace(result.Error.Message)
+        // Act: both walk one tile and back, several times, each pair of steps sent together.
+        const int Rounds = 10;
+        List<DungeonCommandResult> results = [];
+        for (int round = 0; round < Rounds; round++)
+        {
+            string direction = round % 2 == 0 ? step : back;
+            results.AddRange(
+                await Task.WhenAll(MoveAsync(first, direction), MoveAsync(second, direction))
             );
-        GetDungeonRunByIdResult a = (await JoinAsync(first)).Snapshot!;
-        GetDungeonRunByIdResult b = (await JoinAsync(second)).Snapshot!;
-        a.Turn.Should().Be(start.Turn + results.Count(result => result.Accepted));
-        b.Turn.Should().Be(a.Turn);
-        b.Hero.Should().Be(a.Hero);
+        }
+
+        // Assert: they take turns, nobody is refused because the other walked.
+        results.Should().OnlyContain(result => result.Accepted);
+        GetDungeonRunByIdResult after = (await JoinAsync(first)).Snapshot!;
+        after.Turn.Should().Be(start.Turn + 2 * Rounds);
+        after.Heroes.Should().BeEquivalentTo(start.Heroes);
     }
 
     [Fact]
