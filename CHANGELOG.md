@@ -1,5 +1,29 @@
 # Changelog
 
+## [2.16.0](https://github.com/ProjectLanternDI3P1P2/dungeon-backend/compare/v2.15.0...v2.16.0) (2026-12-20)
+
+
+### Added
+
+* **dungeon:** give every hero a place, a gate state and a ghost state ([42c8856](https://github.com/ProjectLanternDI3P1P2/dungeon-backend/commit/42c8856e06d43a3dadbdac3b74a8dce7073b2a17))
+* **dungeon:** let a member leave a run that goes on for the others ([57c7cce](https://github.com/ProjectLanternDI3P1P2/dungeon-backend/commit/57c7cce5b1d66ec9d07f1b8b9fe8be1b4ab53765))
+* **dungeon:** let mobs hunt the nearest of several heroes ([117cfa0](https://github.com/ProjectLanternDI3P1P2/dungeon-backend/commit/117cfa0f461a9c410d33177a5d5355d176c9b8a6))
+* **dungeon:** move and open chests for the player who sent the command ([b502dab](https://github.com/ProjectLanternDI3P1P2/dungeon-backend/commit/b502dab4b03706464bb9a160e158858065f027f7))
+* **dungeon:** move each hero on its own and hold it in a timed gate ([ed01dcb](https://github.com/ProjectLanternDI3P1P2/dungeon-backend/commit/ed01dcb0a109498f97dab5786df0a33dd595a0ae))
+* **dungeon:** per-hero exploration and gate for groups ([db66137](https://github.com/ProjectLanternDI3P1P2/dungeon-backend/commit/db66137d1780d502cef6fccecb0d3ebaa42ac0d0))
+* **dungeon:** send the owner of each living hero when a combat opens ([8111c0a](https://github.com/ProjectLanternDI3P1P2/dungeon-backend/commit/8111c0a9bef87f94005327018a7315c9ceb53c2a))
+* **dungeon:** show every hero and the gate in the run snapshot ([96a993f](https://github.com/ProjectLanternDI3P1P2/dungeon-backend/commit/96a993f313aa2eba0eacea4b8f627901decdb82b))
+* **dungeon:** store the place of each hero and the gate countdown ([0be3836](https://github.com/ProjectLanternDI3P1P2/dungeon-backend/commit/0be3836d031f33a57a398bad793e6c7a2fd59ac9))
+* **dungeon:** take the party down when the gate countdown is over ([6742959](https://github.com/ProjectLanternDI3P1P2/dungeon-backend/commit/67429596bbbcace78b53d96c0522c211e46a7f14))
+* **dungeon:** tell Rewards who fell and how many started a run ([a01943d](https://github.com/ProjectLanternDI3P1P2/dungeon-backend/commit/a01943d6830f79fc8cfcb6465baa6ddd533caafb))
+
+
+### Fixed
+
+* **dungeon:** combine presence and per-hero movement with current combat and reward contracts ([d19a7a3](https://github.com/ProjectLanternDI3P1P2/dungeon-backend/commit/d19a7a3effb78de064789118516006535d5c8fe6))
+* **dungeon:** push the run to the party when it is abandoned or left ([130d732](https://github.com/ProjectLanternDI3P1P2/dungeon-backend/commit/130d732ef1f58f450c2b6b841431dabf0a4b12a8))
+* **dungeon:** reconcile party presence and chest retries with potions and outbox ([3736c51](https://github.com/ProjectLanternDI3P1P2/dungeon-backend/commit/3736c514b01e4c18cc43e05d68d414bc04d182d6))
+
 ## [2.15.0](https://github.com/ProjectLanternDI3P1P2/dungeon-backend/compare/v2.14.0...v2.15.0) (2026-12-18)
 
 
