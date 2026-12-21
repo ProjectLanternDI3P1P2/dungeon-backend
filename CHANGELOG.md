@@ -1,5 +1,19 @@
 # Changelog
 
+## [2.17.0](https://github.com/ProjectLanternDI3P1P2/dungeon-backend/compare/v2.16.0...v2.17.0) (2026-12-21)
+
+
+### Added
+
+* **dungeon:** keep a ghost out of the shared fog and still during a fight ([a1f4125](https://github.com/ProjectLanternDI3P1P2/dungeon-backend/commit/a1f41252f02761f5cca1bdbf16702b41d2b0bebc))
+* **dungeon:** send the players of ghosts to watch the fight ([bd555dd](https://github.com/ProjectLanternDI3P1P2/dungeon-backend/commit/bd555dd225ad9116434e07265db25a0782755365))
+
+
+### Fixed
+
+* **dungeon:** let two heroes step at the same time ([230a47e](https://github.com/ProjectLanternDI3P1P2/dungeon-backend/commit/230a47ed5dc83090168cffd99161ac440cef1d04))
+* **dungeon:** simultaneous steps, and ghosts that watch fights ([32280f2](https://github.com/ProjectLanternDI3P1P2/dungeon-backend/commit/32280f223c674dd4e011adc3de7a491e2656a16b))
+
 ## [2.16.0](https://github.com/ProjectLanternDI3P1P2/dungeon-backend/compare/v2.15.0...v2.16.0) (2026-12-20)
 
 
