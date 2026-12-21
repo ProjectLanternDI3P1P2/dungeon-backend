@@ -1,5 +1,13 @@
 # Changelog
 
+## [2.17.1](https://github.com/ProjectLanternDI3P1P2/dungeon-backend/compare/v2.17.0...v2.17.1) (2026-12-21)
+
+
+### Fixed
+
+* **dungeon:** lock the run in every command that changes it ([0250b9f](https://github.com/ProjectLanternDI3P1P2/dungeon-backend/commit/0250b9f54d9b30d68ca44a3bea7bd3d5355a9e66))
+* **dungeon:** lock the run in every command that changes it ([1983a1e](https://github.com/ProjectLanternDI3P1P2/dungeon-backend/commit/1983a1e337a53bea7e03ec8555a063f5254bbacc))
+
 ## [2.17.0](https://github.com/ProjectLanternDI3P1P2/dungeon-backend/compare/v2.16.0...v2.17.0) (2026-12-21)
 
 
