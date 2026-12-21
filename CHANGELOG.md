@@ -1,5 +1,13 @@
 # Changelog
 
+## [2.18.0](https://github.com/ProjectLanternDI3P1P2/dungeon-backend/compare/v2.17.1...v2.18.0) (2026-12-21)
+
+
+### Added
+
+* **dungeon:** refill the flasks of a hero entering its run ([cbff6d2](https://github.com/ProjectLanternDI3P1P2/dungeon-backend/commit/cbff6d298e1bc64a3ccb71aeef28c5de71b7a399))
+* **dungeon:** refill the flasks of a hero entering its run ([89c922b](https://github.com/ProjectLanternDI3P1P2/dungeon-backend/commit/89c922b2d1b16f7528aeeef50054a922c9480229))
+
 ## [2.17.1](https://github.com/ProjectLanternDI3P1P2/dungeon-backend/compare/v2.17.0...v2.17.1) (2026-12-21)
 
 
