@@ -4,6 +4,7 @@ using Dungeon.Application.Features.DungeonRunUseCase.DrinkPotion;
 using Dungeon.Application.Features.DungeonRunUseCase.GetDungeonRunById;
 using Dungeon.Application.Features.DungeonRunUseCase.MoveHero;
 using Dungeon.Application.Features.DungeonRunUseCase.OpenChest;
+using Dungeon.Application.Features.DungeonRunUseCase.RefillRunFlasks;
 using Dungeon.Application.Features.DungeonRunUseCase.SpawnMob;
 using Dungeon.Application.Models;
 using Dungeon.Application.Ports;
@@ -112,6 +113,11 @@ public sealed class DungeonHub(
                 ),
                 Context.ConnectionAborted
             );
+            if (playerId is Guid entering)
+            {
+                await RefillFlasksAsync(request.DungeonId, entering);
+            }
+
             // Before the snapshot, so that it already shows this member connected.
             string before = playerId is Guid member
                 ? await presence.ConnectAsync(
@@ -150,6 +156,30 @@ public sealed class DungeonHub(
                         : null,
             };
         });
+    }
+
+    /// <summary>
+    /// The flasks come back at each entry into the run; Rewards ignores a repeat. Never blocks
+    /// the join: when Rewards is down, the next join (a reload, a reconnection) tries again.
+    /// </summary>
+    private async Task RefillFlasksAsync(Guid dungeonId, Guid playerId)
+    {
+        try
+        {
+            await mediator.Send(
+                new RefillRunFlasksCommand(dungeonId, playerId),
+                Context.ConnectionAborted
+            );
+        }
+        catch (ServiceUnavailableException exception)
+        {
+            logger.Warning(
+                exception,
+                "The flasks of player {PlayerId} entering run {DungeonId} were not refilled.",
+                playerId,
+                dungeonId
+            );
+        }
     }
 
     public Task<DungeonCommandResult> MoveHero(MoveHeroRequest request)

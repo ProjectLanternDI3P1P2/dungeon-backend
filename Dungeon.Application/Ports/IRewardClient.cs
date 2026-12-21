@@ -33,6 +33,18 @@ public interface IRewardClient
         IReadOnlyCollection<PotionEffectKind> usefulEffects,
         CancellationToken cancellationToken
     );
+
+    /// <summary>
+    /// Gives the flasks of a hero entering the run back to the charges of its class. Rewards
+    /// does it once per run: a repeat changes nothing.
+    /// </summary>
+    /// <exception cref="ServiceUnavailableException">Rewards did not answer: the next entry tries again.</exception>
+    Task RefillRunFlasksAsync(
+        Guid heroId,
+        Guid runId,
+        string classCode,
+        CancellationToken cancellationToken
+    );
 }
 
 /// <summary>

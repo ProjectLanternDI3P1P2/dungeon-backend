@@ -276,6 +276,13 @@ public sealed class DungeonHubChestIntegrationTests : IAsyncLifetime
             CancellationToken cancellationToken
         ) => throw new NotSupportedException();
 
+        public Task RefillRunFlasksAsync(
+            Guid heroId,
+            Guid runId,
+            string classCode,
+            CancellationToken cancellationToken
+        ) => Task.CompletedTask;
+
         public Task<ChestLoot> GenerateChestLootAsync(
             Guid commandId,
             Guid dungeonRunId,

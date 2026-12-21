@@ -77,6 +77,35 @@ public sealed class RewardGrpcClient(
         );
     }
 
+    public async Task RefillRunFlasksAsync(
+        Guid heroId,
+        Guid runId,
+        string classCode,
+        CancellationToken cancellationToken
+    )
+    {
+        try
+        {
+            await inventoryClient.RefillRunFlasksAsync(
+                new RefillRunFlasksRequest
+                {
+                    HeroId = heroId.ToString(),
+                    RunId = runId.ToString(),
+                    ClassCode = classCode,
+                },
+                new CallOptions(
+                    deadline: DateTime.UtcNow.AddSeconds(options.Value.TimeoutSeconds),
+                    cancellationToken: cancellationToken
+                )
+            );
+        }
+        // A cancelled request is not a Rewards failure: let it end the request.
+        catch (RpcException exception) when (!cancellationToken.IsCancellationRequested)
+        {
+            throw new ServiceUnavailableException("Rewards", exception);
+        }
+    }
+
     public async Task<IReadOnlyList<PotionEffect>> UseRunConsumableAsync(
         Guid heroId,
         Guid itemInstanceId,
