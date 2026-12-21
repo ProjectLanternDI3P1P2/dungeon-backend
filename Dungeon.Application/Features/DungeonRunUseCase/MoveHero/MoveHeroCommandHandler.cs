@@ -46,6 +46,8 @@ public sealed class MoveHeroCommandHandler(
             return false;
         }
 
+        // Two heroes stepping at once take turns, instead of one step being refused as a conflict.
+        await dungeonRunRepository.LockAsync(request.RunId, cancellationToken);
         DungeonRun run = await dungeonRunRepository.GetRequiredAsync(
             request.RunId,
             cancellationToken

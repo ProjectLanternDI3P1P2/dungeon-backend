@@ -253,9 +253,10 @@ public sealed class DungeonRun
     /// Moves a hero exactly one tile; each hero walks on its own (ADR-GLOB-013). Walls,
     /// obstacles, the void, anything outside the floor and the gate of a boss still standing are
     /// rejected; the run is left unchanged when a move is refused. Once a living hero has moved,
-    /// the mobs of the floor take their turn. A ghost walks too, but touches nothing and wakes no
-    /// mob. Walking into the open gate holds the hero there: the floor changes for everybody when
-    /// all the living heroes stand in the gate or <see cref="GateWait"/> has passed.
+    /// the mobs of the floor take their turn. A ghost walks too, but touches nothing, wakes no mob
+    /// and shows the party nothing new. Nobody walks during a fight: a ghost watches it. Walking
+    /// into the open gate holds the hero there: the floor changes for everybody when all the
+    /// living heroes stand in the gate or <see cref="GateWait"/> has passed.
     /// </summary>
     /// <returns>Where the hero stands after the move, on the current floor.</returns>
     /// <param name="encounterRules">
@@ -279,8 +280,7 @@ public sealed class DungeonRun
     {
         DungeonFloor floor = GetCurrentFloor(dungeon);
         RunParticipant? hero = playerId is { } player ? ParticipantOf(player) : LeadHero;
-        bool ghost = hero?.IsGhost ?? false;
-        if (!ghost && OpenEncounter is RunEncounter fight)
+        if (OpenEncounter is RunEncounter fight)
         {
             throw new EncounterInProgressException(Id, fight.Id);
         }
@@ -300,9 +300,9 @@ public sealed class DungeonRun
         }
 
         CellType cell = floor.GetCell(target);
-        if (ghost)
+        if (hero?.IsGhost == true)
         {
-            return MoveGhost(hero!, target, cell, floor);
+            return MoveGhost(hero, target, cell);
         }
 
         if (cell == CellType.Gate)
@@ -382,13 +382,11 @@ public sealed class DungeonRun
         hero.MoveTo(tile);
     }
 
-    /// <summary>A ghost walks the floor; nothing reacts to it, no mob plays.</summary>
-    private Position MoveGhost(
-        RunParticipant ghost,
-        Position target,
-        CellType cell,
-        DungeonFloor floor
-    )
+    /// <summary>
+    /// A ghost walks the floor; nothing reacts to it, no mob plays, and the fog of the party stays
+    /// as the living heroes left it.
+    /// </summary>
+    private Position MoveGhost(RunParticipant ghost, Position target, CellType cell)
     {
         if (!cell.IsWalkable())
         {
@@ -396,7 +394,6 @@ public sealed class DungeonRun
         }
 
         ghost.MoveTo(target);
-        Visit(target, floor);
         Turn++;
         return target;
     }

@@ -26,16 +26,18 @@ hero cannot block a corridor for the others.
 the result stays deterministic.
 
 **Shared fog of war.** The discovered rooms and visited tiles belong to the run
-and are fed by every hero.
+and are fed by every living hero. A ghost reveals nothing, to the party or to its
+own player, and its player does not see the mobs: otherwise a knocked-out player
+could scout the floor for the others.
 
 **Contact.** A living hero touching a mob or a boss opens **one** encounter for
 the whole group (ADR-GLOB-014). A hero engaged in an encounter cannot move or
 interact until it ends.
 
 **Knocked-out heroes are ghosts.** A hero at zero hit points becomes a ghost,
-shown with a ghost placeholder. A ghost can still move, but it cannot trigger or
-join an encounter, be targeted by mobs, open chests or interact with anything.
-Ghosts are not counted in combats.
+shown with a ghost placeholder. A ghost can still move between fights, but it cannot
+trigger an encounter, be targeted by mobs, open chests or interact with anything.
+Ghosts are not counted in combats: their players watch them (ADR-GLOB-014).
 
 **Gate.** The first living hero to enter the gate starts a countdown of ten
 seconds. Heroes in the gate are held on a waiting screen. The other living heroes
