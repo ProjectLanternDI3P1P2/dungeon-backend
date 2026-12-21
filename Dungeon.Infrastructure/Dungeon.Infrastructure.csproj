@@ -42,7 +42,7 @@
       Aliases="PlayerContracts"
       PrivateAssets="compile"
     />
-    <PackageReference Include="Reward.Contracts" Version="9.0.0" />
+    <PackageReference Include="Reward.Contracts" Version="10.0.0" />
   </ItemGroup>
 
   <ItemGroup>

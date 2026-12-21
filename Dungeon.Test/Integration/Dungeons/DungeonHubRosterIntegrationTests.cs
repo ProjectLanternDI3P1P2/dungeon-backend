@@ -1,6 +1,8 @@
+using System.Collections.Concurrent;
 using System.Net.Http.Json;
 using Dungeon.Application.Features.DungeonRunUseCase.GetDungeonRunById;
 using Dungeon.Application.Features.DungeonUseCase.GetDungeonMap;
+using Dungeon.Application.Models;
 using Dungeon.Application.Ports;
 using Dungeon.Contracts.V1;
 using Dungeon.Domain.Entities;
@@ -58,10 +60,17 @@ public sealed class DungeonHubRosterIntegrationTests : IAsyncLifetime
                 client.GetMaximumsAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>())
             )
             .ReturnsAsync(new HeroMaximums(100, 60));
+        var appearances = new Mock<IHeroAppearanceClient>();
+        appearances
+            .Setup(client =>
+                client.GetAppearanceAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>())
+            )
+            .ReturnsAsync(new HeroAppearance(1, "short", null, "warrior"));
         factory = new DungeonWebApplicationFactory(database.ConnectionString, services =>
             services
                 .Replace(ServiceDescriptor.Singleton(identity.Object))
                 .Replace(ServiceDescriptor.Singleton(maximums.Object))
+                .Replace(ServiceDescriptor.Singleton(appearances.Object))
                 .Replace(ServiceDescriptor.Singleton<IRewardClient>(bag))
                 .ConfigureDbContext<DungeonDbContext>(options =>
                     options.AddInterceptors(saveFailure)
@@ -93,6 +102,39 @@ public sealed class DungeonHubRosterIntegrationTests : IAsyncLifetime
         b.VisitedTiles.Should().Be(a.VisitedTiles);
         b.Hero.Should().Be(a.Hero);
         b.Turn.Should().Be(a.Turn);
+    }
+
+    [Fact]
+    public async Task JoinDungeon_EachMember_GetsTheFlasksOfItsHeroBack()
+    {
+        // Arrange
+        HubConnection first = await ConnectAsync(firstPlayer);
+        HubConnection second = await ConnectAsync(secondPlayer);
+
+        // Act
+        await JoinAsync(first, runId);
+        await JoinAsync(second, runId);
+
+        // Assert: one refill per member, for this run and the class of its hero.
+        bag.Refills.Should().HaveCount(2);
+        bag.Refills.Select(refill => refill.HeroId).Should().OnlyHaveUniqueItems();
+        bag.Refills.Should()
+            .OnlyContain(refill => refill.RunId == runId && refill.ClassCode == "warrior");
+    }
+
+    [Fact]
+    public async Task JoinDungeon_RewardsDown_StillEntersTheRun()
+    {
+        // Arrange
+        bag.RefillFails = true;
+        HubConnection first = await ConnectAsync(firstPlayer);
+
+        // Act
+        DungeonCommandResult join = await JoinAsync(first, runId);
+
+        // Assert
+        join.Accepted.Should().BeTrue();
+        join.Snapshot!.Id.Should().Be(runId);
     }
 
     [Fact]
@@ -376,6 +418,29 @@ public sealed class DungeonHubRosterIntegrationTests : IAsyncLifetime
         private TaskCompletionSource? held;
 
         public int Taken => keys.Count;
+
+        /// <summary>The heroes whose flasks were refilled, with their run and class.</summary>
+        public ConcurrentQueue<(Guid HeroId, Guid RunId, string ClassCode)> Refills { get; } =
+            new();
+
+        /// <summary>Rewards is down for the refills.</summary>
+        public bool RefillFails { get; set; }
+
+        public Task RefillRunFlasksAsync(
+            Guid heroId,
+            Guid runId,
+            string classCode,
+            CancellationToken cancellationToken
+        )
+        {
+            if (RefillFails)
+            {
+                throw new ServiceUnavailableException("Rewards");
+            }
+
+            Refills.Enqueue((heroId, runId, classCode));
+            return Task.CompletedTask;
+        }
 
         /// <summary>Completes when a first command is at Rewards.</summary>
         public Task Reached => reached.Task;
