@@ -15,6 +15,7 @@ public sealed class DefeatFloorBossCommandHandler(
 {
     public async Task Handle(DefeatFloorBossCommand request, CancellationToken cancellationToken)
     {
+        await dungeonRunRepository.LockAsync(request.RunId, cancellationToken);
         DungeonRun run = await dungeonRunRepository.GetRequiredAsync(
             request.RunId,
             cancellationToken

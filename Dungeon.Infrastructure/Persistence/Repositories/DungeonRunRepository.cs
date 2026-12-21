@@ -4,6 +4,7 @@ using Dungeon.Domain.Exceptions;
 using Dungeon.Domain.Repositories;
 using Dungeon.Domain.ValueObjects;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.ChangeTracking;
 
 namespace Dungeon.Infrastructure.Persistence.Repositories;
 
@@ -109,6 +110,18 @@ public sealed class DungeonRunRepository(DungeonDbContext dbContext) : IDungeonR
                 $"SELECT 1 FROM \"DungeonRuns\" WHERE \"DungeonRunId\" = {runId} FOR UPDATE",
                 cancellationToken
             );
+        }
+
+        // A run read earlier in this scope (the snapshot before a call to Combat) would come back
+        // as it was then: forget what is read only, so that the next read sees what was waited for.
+        foreach (
+            EntityEntry entry in dbContext
+                .ChangeTracker.Entries()
+                .Where(entry => entry.State == EntityState.Unchanged)
+                .ToList()
+        )
+        {
+            entry.State = EntityState.Detached;
         }
     }
 
