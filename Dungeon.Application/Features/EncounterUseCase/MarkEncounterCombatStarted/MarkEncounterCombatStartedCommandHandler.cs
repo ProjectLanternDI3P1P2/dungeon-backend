@@ -13,6 +13,7 @@ public sealed class MarkEncounterCombatStartedCommandHandler(IDungeonRunReposito
         CancellationToken cancellationToken
     )
     {
+        await repository.LockAsync(request.RunId, cancellationToken);
         DungeonRun run = await repository.GetRequiredAsync(request.RunId, cancellationToken);
         run.MarkEncounterCombatStarted(request.EncounterId, request.CombatId);
     }
