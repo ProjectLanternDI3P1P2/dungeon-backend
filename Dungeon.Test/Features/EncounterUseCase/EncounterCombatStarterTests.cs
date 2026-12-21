@@ -70,6 +70,29 @@ public sealed class EncounterCombatStarterTests
     }
 
     [Fact]
+    public async Task StartPending_AGhost_WatchesWithoutFighting()
+    {
+        var ghost = new PartyMember(Guid.NewGuid(), Guid.NewGuid());
+        DungeonRun run = RunInContact([new PartyMember(Guid.NewGuid(), HeroId), ghost]);
+        run.Participants.Single(hero => hero.HeroId == ghost.HeroId).Keep(0, 0);
+        CombatEncounterRequest? sent = null;
+        _combat
+            .Setup(gateway =>
+                gateway.CreateCombatAsync(
+                    It.IsAny<CombatEncounterRequest>(),
+                    It.IsAny<CancellationToken>()
+                )
+            )
+            .Callback<CombatEncounterRequest, CancellationToken>((request, _) => sent = request)
+            .ReturnsAsync(Guid.NewGuid());
+
+        await _starter.StartPendingAsync(run.Id, TestContext.Current.CancellationToken);
+
+        sent!.Heroes.Should().ContainSingle(hero => hero.HeroId == HeroId);
+        sent.SpectatorPlayerIds.Should().Equal(ghost.PlayerId);
+    }
+
+    [Fact]
     public async Task StartPending_Roster_SendsTheOwnerOfEveryHero()
     {
         var second = new PartyMember(Guid.NewGuid(), Guid.NewGuid());

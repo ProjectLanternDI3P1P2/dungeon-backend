@@ -225,16 +225,29 @@ public sealed class DungeonRunPerHeroTests
     }
 
     [Fact]
-    public void AGhost_StillWalksWhileTheOthersFight()
+    public void AGhost_ShowsThePartyNothingNew()
+    {
+        (DungeonRun run, GeneratedDungeon dungeon) = Room("H.....");
+        Hero(run, Second).Keep(0, 0);
+
+        run.MoveHero(Direction.East, dungeon, MobRules.Default, playerId: Second.PlayerId);
+
+        Hero(run, Second).Position.Should().Be(new Position(2, 1));
+        run.HasVisited(new Position(2, 1), dungeon.Floors[0]).Should().BeFalse();
+    }
+
+    [Fact]
+    public void AGhost_StaysPutWhileTheOthersFight()
     {
         (DungeonRun run, GeneratedDungeon dungeon) = Room("H.....", "......", ".....z");
         Hero(run, First).MoveTo(new Position(5, 3));
         run.MoveHero(Direction.East, dungeon, MobRules.Default, Combat, First.PlayerId);
         Hero(run, Second).Keep(0, 0);
 
-        run.MoveHero(Direction.East, dungeon, MobRules.Default, Combat, Second.PlayerId);
+        Action act = () =>
+            run.MoveHero(Direction.East, dungeon, MobRules.Default, Combat, Second.PlayerId);
 
-        Hero(run, Second).Position.Should().Be(new Position(2, 1));
+        act.Should().Throw<EncounterInProgressException>();
     }
 
     [Fact]
