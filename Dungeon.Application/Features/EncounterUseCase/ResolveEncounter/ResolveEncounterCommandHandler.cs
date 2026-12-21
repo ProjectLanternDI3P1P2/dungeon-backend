@@ -23,6 +23,7 @@ public sealed class ResolveEncounterCommandHandler(
         CancellationToken cancellationToken
     )
     {
+        await repository.LockAsync(request.RunId, cancellationToken);
         DungeonRun run = await repository.GetRequiredAsync(request.RunId, cancellationToken);
         DungeonRunStatus statusBefore = run.Status;
         RunEncounter? resolved = run.ResolveEncounter(

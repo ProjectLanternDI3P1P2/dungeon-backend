@@ -36,6 +36,8 @@ public sealed class SpawnMobCommandHandler(
             return false;
         }
 
+        await dungeonRunRepository.LockAsync(request.RunId, cancellationToken);
+
         DungeonRun run = await dungeonRunRepository.GetRequiredAsync(
             request.RunId,
             cancellationToken

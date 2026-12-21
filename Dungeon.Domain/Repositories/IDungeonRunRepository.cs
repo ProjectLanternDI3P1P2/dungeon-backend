@@ -32,8 +32,9 @@ public interface IDungeonRunRepository
     Task LockGameSessionAsync(Guid gameSessionId, CancellationToken cancellationToken);
 
     /// <summary>
-    /// Makes every other change to the run wait for the end of the current transaction. Call it
-    /// before reading the run, so that the read sees the changes it waited for.
+    /// Makes every other change to the run wait for the end of the current transaction, and
+    /// forgets what was read before: call it before reading the run, which then sees the changes
+    /// it waited for. Every command that changes a run calls it.
     /// </summary>
     Task LockAsync(Guid runId, CancellationToken cancellationToken);
 

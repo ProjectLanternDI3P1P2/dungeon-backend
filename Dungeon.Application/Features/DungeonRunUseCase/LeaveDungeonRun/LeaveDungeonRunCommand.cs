@@ -18,6 +18,7 @@ public sealed class LeaveDungeonRunCommandHandler(IDungeonRunRepository reposito
         CancellationToken cancellationToken
     )
     {
+        await repository.LockAsync(request.RunId, cancellationToken);
         DungeonRun run = await repository.GetRequiredAsync(request.RunId, cancellationToken);
         if (run.GameSessionId != request.GameSessionId)
             throw new KeyNotFoundException("The run does not belong to this session.");
