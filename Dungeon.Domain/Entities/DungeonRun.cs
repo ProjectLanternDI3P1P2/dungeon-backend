@@ -101,10 +101,13 @@ public sealed class DungeonRun
     public DateTimeOffset StartedAt { get; private set; }
 
     /// <summary>
-    /// The mobs of the current floor, dead ones included, in element order: the order they act
-    /// in. Sorted here because the database returns its rows in no particular order.
+    /// The mobs of the current floor, dead ones included, in no particular order: the database
+    /// returns its rows as it likes. <see cref="MobsInOrder"/> gives the order they act in.
     /// </summary>
-    public IReadOnlyList<RunMob> Mobs => [.. _mobs.OrderBy(mob => mob.ElementId)];
+    public IReadOnlyList<RunMob> Mobs => _mobs;
+
+    /// <summary>A sorted copy of <see cref="Mobs"/>, in element order: the order they act in.</summary>
+    public IReadOnlyList<RunMob> MobsInOrder() => [.. _mobs.OrderBy(mob => mob.ElementId)];
 
     /// <summary>The rooms of the current floor a hero of the party has set foot in.</summary>
     public IReadOnlyList<int> DiscoveredRoomIds => _discoveredRoomIds;

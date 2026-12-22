@@ -146,7 +146,7 @@ public sealed class DungeonRunPerHeroTests
         MobTurn.Play(run, dungeon.Floors[0], MobRules.Default);
 
         // Toward the second hero it steps west; toward the first it would have stepped north.
-        run.Mobs[0].Position.Should().Be(new Position(6, 3));
+        run.MobsInOrder()[0].Position.Should().Be(new Position(6, 3));
     }
 
     [Fact]
@@ -159,8 +159,8 @@ public sealed class DungeonRunPerHeroTests
         MobTurn.Play(run, dungeon.Floors[0], MobRules.Default);
 
         // The ghost stands right next to the mob and nothing happens: it goes for the first hero.
-        run.Mobs[0].Position.Should().Be(new Position(7, 2));
-        run.Mobs[0].IsActive.Should().BeTrue();
+        run.MobsInOrder()[0].Position.Should().Be(new Position(7, 2));
+        run.MobsInOrder()[0].IsActive.Should().BeTrue();
     }
 
     [Fact]
@@ -171,7 +171,7 @@ public sealed class DungeonRunPerHeroTests
 
         run.MoveHero(Direction.East, dungeon, MobRules.Default, playerId: Second.PlayerId);
 
-        run.Mobs[0].IsActive.Should().BeFalse();
+        run.MobsInOrder()[0].IsActive.Should().BeFalse();
     }
 
     [Fact]
@@ -211,7 +211,7 @@ public sealed class DungeonRunPerHeroTests
     {
         (DungeonRun run, GeneratedDungeon dungeon) = Room("H.z...");
         Hero(run, Second).Keep(0, 0);
-        Position mobBefore = run.Mobs[0].Position;
+        Position mobBefore = run.MobsInOrder()[0].Position;
 
         run.MoveHero(Direction.East, dungeon, MobRules.Default, Combat, Second.PlayerId);
         run.MoveHero(Direction.East, dungeon, MobRules.Default, Combat, Second.PlayerId);
@@ -219,8 +219,8 @@ public sealed class DungeonRunPerHeroTests
         Hero(run, Second)
             .Position.Should()
             .Be(new Position(3, 1), "the ghost went through the mob");
-        run.Mobs[0].Position.Should().Be(mobBefore);
-        run.Mobs[0].IsAggro.Should().BeFalse();
+        run.MobsInOrder()[0].Position.Should().Be(mobBefore);
+        run.MobsInOrder()[0].IsAggro.Should().BeFalse();
         run.OpenEncounter.Should().BeNull();
     }
 

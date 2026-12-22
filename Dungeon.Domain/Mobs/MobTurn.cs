@@ -34,7 +34,7 @@ internal static class MobTurn
         }
 
         DistanceFields fields = new(floor, heroes);
-        List<RunMob> active = [.. run.Mobs.Where(mob => mob.IsActive)];
+        List<RunMob> active = [.. run.MobsInOrder().Where(mob => mob.IsActive)];
         AggroMobsInRange(run, active, fields.Walking, rules);
 
         // Walking into the glow a mage announced is a contact too: the fight starts before the

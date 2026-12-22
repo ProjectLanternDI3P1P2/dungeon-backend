@@ -60,7 +60,7 @@ public sealed class ResolveEncounterCommandHandlerTests
         );
 
         status.Should().Be("active");
-        run.Mobs.Should().HaveCount(2).And.OnlyContain(mob => !mob.IsActive);
+        run.MobsInOrder().Should().HaveCount(2).And.OnlyContain(mob => !mob.IsActive);
         run.OpenEncounter.Should().BeNull();
         run.Participants.Single().CurrentHp.Should().Be(80);
     }
