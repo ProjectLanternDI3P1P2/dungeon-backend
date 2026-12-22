@@ -67,26 +67,36 @@ internal static class MobTurn
             mob.NextTick();
         }
 
-        if (!engage)
+        if (engage)
         {
-            // Stub mode: a contact kills the mob in place of a fight.
-            foreach (
-                RunMob mob in active.Where(mob => NearestHeroDistance(mob.Position, heroes) <= 1)
-            )
-            {
-                mob.Kill(turn);
-            }
-
+            Engage(run, floor, encounters!, active, mages, heroes, turn);
             return;
         }
 
-        // Combat mode: every mob in reach joins one fight, the mages announced on the hero too.
+        // Stub mode: a contact kills the mob in place of a fight.
+        foreach (RunMob mob in active.Where(mob => NearestHeroDistance(mob.Position, heroes) <= 1))
+        {
+            mob.Kill(turn);
+        }
+    }
+
+    /// <summary>Combat mode: every mob in reach joins one fight, the mages announced on the hero too.</summary>
+    private static void Engage(
+        DungeonRun run,
+        DungeonFloor floor,
+        EncounterRules encounters,
+        List<RunMob> active,
+        List<RunMob> mages,
+        IReadOnlyList<Position> heroes,
+        int turn
+    )
+    {
         List<RunMob> engaged =
         [
             .. active
                 .Where(mob =>
                     mob.IsActive
-                    && NearestHeroDistance(mob.Position, heroes) <= encounters!.EngageRadius
+                    && NearestHeroDistance(mob.Position, heroes) <= encounters.EngageRadius
                 )
                 .Union(mages),
         ];
@@ -101,7 +111,7 @@ internal static class MobTurn
                 engaged,
                 null,
                 floor,
-                encounters!,
+                encounters,
                 turn,
                 origin
             );
