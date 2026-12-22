@@ -5,6 +5,7 @@ using Dungeon.Presentation.Controllers;
 using Dungeon.Presentation.DTO;
 using FluentAssertions;
 using MediatR;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Hosting;
 using Moq;
 using Serilog.Core;
@@ -82,7 +83,7 @@ public class DungeonRunControllerTests
         _sent!.SandboxHeroIds.Should().BeNull();
     }
 
-    private Task CreateAsync(string environmentName, List<Guid>? heroIds)
+    private Task<IActionResult> CreateAsync(string environmentName, List<Guid>? heroIds)
     {
         _environmentMock
             .SetupGet(environment => environment.EnvironmentName)
