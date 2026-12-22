@@ -3,10 +3,8 @@ using Dungeon.Application.Features.DungeonRunUseCase.GetDungeonRunByGameSessionI
 using Dungeon.Application.Features.DungeonRunUseCase.GetDungeonRunById;
 using Dungeon.Presentation.Controllers;
 using Dungeon.Presentation.DTO;
-using Dungeon.Presentation.Hubs;
 using FluentAssertions;
 using MediatR;
-using Microsoft.AspNetCore.SignalR;
 using Microsoft.Extensions.Hosting;
 using Moq;
 using Serilog.Core;
@@ -91,7 +89,6 @@ public class DungeonRunControllerTests
             .Returns(environmentName);
         DungeonRunController controller = new(
             _mediatorMock.Object,
-            new Mock<IHubContext<DungeonHub, IDungeonClient>>().Object,
             _environmentMock.Object,
             Logger.None
         );
