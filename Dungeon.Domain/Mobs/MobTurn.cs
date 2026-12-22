@@ -24,7 +24,7 @@ internal static class MobTurn
     )
     {
         bool engage = encounters is { Mode: EncounterMode.Combat };
-        IReadOnlyList<Position> heroes = run.LivingHeroPositions;
+        IReadOnlyList<Position> heroes = run.LivingHeroPositions();
 
         // The run ends this turn once the mobs have played: deaths are dated with it.
         int turn = run.Turn + 1;

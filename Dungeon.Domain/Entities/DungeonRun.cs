@@ -148,7 +148,7 @@ public sealed class DungeonRun
     }
 
     /// <summary>Where the mobs look for someone: every hero not knocked out.</summary>
-    internal IReadOnlyList<Position> LivingHeroPositions =>
+    internal IReadOnlyList<Position> LivingHeroPositions() =>
         _participants.Count == 0
             ? [new Position(HeroX, HeroY)]
             : [.. _participants.Where(member => !member.IsGhost).Select(member => member.Position)];
@@ -710,7 +710,8 @@ public sealed class DungeonRun
         }
 
         if (
-            LivingHeroPositions.Contains(at) || _mobs.Any(mob => mob.IsActive && mob.Position == at)
+            LivingHeroPositions().Contains(at)
+            || _mobs.Any(mob => mob.IsActive && mob.Position == at)
         )
         {
             throw new InvalidSpawnException(at, "the tile is taken");
