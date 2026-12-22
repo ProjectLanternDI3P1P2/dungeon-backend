@@ -119,6 +119,7 @@ public sealed class DungeonRunController(
     public async Task<IActionResult> OpenChest(
         Guid runId,
         Guid elementId,
+        [FromHeader(Name = DungeonHub.UserIdHeader)] string? subject,
         CancellationToken cancellationToken
     )
     {
@@ -128,9 +129,8 @@ public sealed class DungeonRunController(
             runId
         );
 
-        string? subject = Request.Headers[DungeonHub.UserIdHeader].ToString().Trim();
         var loot = await mediator.Send(
-            new OpenChestCommand(runId, elementId, ExternalUserId: subject),
+            new OpenChestCommand(runId, elementId, ExternalUserId: subject?.Trim() ?? string.Empty),
             cancellationToken
         );
         var run = await mediator.Send(new GetDungeonRunByIdQuery(runId), cancellationToken);
