@@ -597,6 +597,67 @@ public sealed class DungeonRunGrpcServiceIntegrationTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task LeaveThenAbandon_StoresOneOriginalPartyAndOneTerminalPartyAcrossRetries()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var start = Request(
+            Guid.NewGuid(),
+            Guid.NewGuid(),
+            [Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid()]
+        );
+        start.Participants[0].PlayerId = start.CreatorPlayerId;
+        var created = await Client.CreateDungeonRunAsync(start, cancellationToken: token);
+        var leave = new LeaveDungeonRunRequest
+        {
+            GameSessionId = start.GameSessionId,
+            RunId = created.RunId,
+            PlayerId = start.Participants[2].PlayerId,
+        };
+        var abandon = new AbandonDungeonRunRequest
+        {
+            GameSessionId = start.GameSessionId,
+            RunId = created.RunId,
+        };
+
+        await Client.LeaveDungeonRunAsync(leave, cancellationToken: token);
+        await Client.CreateDungeonRunAsync(start, cancellationToken: token);
+        await Client.AbandonDungeonRunAsync(abandon, cancellationToken: token);
+        await Client.AbandonDungeonRunAsync(abandon, cancellationToken: token);
+
+        await using var scope = factory!.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<DungeonDbContext>();
+        var run = await db.DungeonRuns.SingleAsync(token);
+        run.HeroIds.Should().HaveCount(3);
+        run.Participants.Should().HaveCount(2);
+        var messages = await db.OutboxMessages.ToListAsync(token);
+        messages.Should().HaveCount(2);
+        var events = messages.Select(m => GameEventEnvelope.Parser.ParseFrom(m.Body)).ToList();
+        events.Select(e => e.MessageId).Should().OnlyHaveUniqueItems();
+        foreach (var fact in events)
+        {
+            GameEventContract.Validate(fact).Should().BeEmpty();
+            fact.TransactionId.Should().Be(created.RunId);
+            fact.CorrelationId.Should().Be(start.GameSessionId);
+        }
+
+        var opened = events.Single(e => e.DungeonRunStarted is not null);
+        opened
+            .OccurredAt.ToDateTimeOffset()
+            .Should()
+            .BeCloseTo(run.StartedAt, TimeSpan.FromMicroseconds(1));
+        opened
+            .DungeonRunStarted.Participants.Select(p => (p.HeroId, p.PlayerId))
+            .Should()
+            .BeEquivalentTo(start.Participants.Select(p => (p.HeroId, p.PlayerId)));
+        var closed = events.Single(e => e.DungeonRunEnded is not null);
+        closed.DungeonRunEnded.Outcome.Should().Be(RunOutcome.Abandoned);
+        closed
+            .DungeonRunEnded.Participants.Select(p => (p.HeroId, p.PlayerId))
+            .Should()
+            .BeEquivalentTo(start.Participants.Take(2).Select(p => (p.HeroId, p.PlayerId)));
+    }
+
+    [Fact]
     public async Task AbandonDungeonRun_Replayed_EndsTheRunOnceAndFreesTheHero()
     {
         CancellationToken token = TestContext.Current.CancellationToken;

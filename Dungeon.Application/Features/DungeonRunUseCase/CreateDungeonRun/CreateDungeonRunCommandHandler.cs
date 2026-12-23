@@ -112,15 +112,9 @@ public sealed class CreateDungeonRunCommandHandler(
         );
         await dungeonRunRepository.AddAsync(run, cancellationToken);
 
-        // A locked party names the player of every hero; sandbox runs are not attributed.
+        // Snapshot the initial roster before anyone can leave. Sandbox runs have no owners.
         if (run.HasRoster)
-        {
-            Dictionary<Guid, Guid> owners = participants.ToDictionary(
-                member => member.HeroId,
-                member => member.PlayerId
-            );
-            dungeonRunRepository.AddOutboxMessage(DungeonRunStartedMessage.Create(run, owners));
-        }
+            dungeonRunRepository.AddOutboxMessage(DungeonRunStartedMessage.Create(run));
     }
 
     /// <summary>

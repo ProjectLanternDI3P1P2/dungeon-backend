@@ -31,10 +31,9 @@ public sealed class DungeonRun
     public Guid GameSessionId { get; private set; }
 
     /// <summary>
-    /// The heroes of the party, owned by Player: one for a solo run, up to
-    /// <see cref="MaximumPartySize"/> in multiplayer. Locked once the run starts: no hero
-    /// joins or leaves an active run (ADR-GLOB-011). Empty for a run started without a
-    /// roster, such as the REST sandbox.
+    /// The original heroes, up to <see cref="MaximumPartySize"/> in multiplayer.
+    /// This list survives departures. Use <see cref="Participants"/> for current members.
+    /// Empty for a run started without a roster, such as the REST sandbox.
     /// </summary>
     public IReadOnlyList<Guid> HeroIds => _heroIds;
 
@@ -45,8 +44,7 @@ public sealed class DungeonRun
     public bool HasRoster => _heroIds.Count > 0;
 
     /// <summary>
-    /// Whether the player is in the locked party. Nobody joins a run after it starts, so a
-    /// player outside the party never becomes one (ADR-GLOB-011).
+    /// Whether the player is still present. Nobody joins a run after it starts.
     /// </summary>
     public bool IsParticipant(Guid playerId) =>
         HasRoster && _participants.Exists(member => member.PlayerId == playerId);

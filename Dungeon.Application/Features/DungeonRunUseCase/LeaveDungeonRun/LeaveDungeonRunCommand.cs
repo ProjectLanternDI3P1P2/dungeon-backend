@@ -24,8 +24,9 @@ public sealed class LeaveDungeonRunCommandHandler(IDungeonRunRepository reposito
             throw new KeyNotFoundException("The run does not belong to this session.");
 
         DungeonRunStatus previousStatus = run.Status;
-        bool left = run.Leave(request.PlayerId, clock.UtcNow);
-        if (DungeonRunEndedMessage.WhenEnded(previousStatus, run, clock.UtcNow, []) is { } ended)
+        DateTimeOffset leftAt = clock.UtcNow;
+        bool left = run.Leave(request.PlayerId, leftAt);
+        if (DungeonRunEndedMessage.WhenEnded(previousStatus, run, leftAt, []) is { } ended)
             repository.AddOutboxMessage(ended);
 
         return left;
