@@ -26,9 +26,11 @@ permissions: {}
 jobs:
   sync:
     if: github.ref == 'refs/heads/dev' && github.event.schedule != '41 3 * * 0' && !inputs.audit
+    # GitHub validates both nested jobs before evaluating their conditions.
+    # Retention needs this ceiling. The pinned reconcile job only gets packages: read.
     permissions:
       contents: read
-      packages: read
+      packages: write
     uses: ProjectLanternDI3P1P2/leaderboard-backend/.github/workflows/_contract-maintenance.yaml@6c78ba695d770e8177fa331e998d2021e83c75e1
     with:
       operation: sync
