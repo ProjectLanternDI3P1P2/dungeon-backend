@@ -1,8 +1,9 @@
-using Dungeon.Application.Statistics;
+using System.Security.Cryptography;
+using System.Text.Json;
 using Dungeon.Domain.Entities;
-using Google.Protobuf;
+using Dungeon.Domain.Mobs;
+using Dungeon.Domain.ValueObjects;
 using Leaderboard.Contracts.Collection.V1;
-using StartingHero = Dungeon.Application.Statistics.StartingHero;
 
 namespace Dungeon.Application.Features.DungeonRunUseCase.CreateDungeonRun;
 
@@ -10,16 +11,35 @@ internal static class DungeonRunStartedMessage
 {
     private const string EventType = "dungeon.dungeon-run-started";
 
-    public static OutboxMessage Create(DungeonRun run, CreateDungeonRunCommand request)
+    public static OutboxMessage Create(
+        DungeonRun run,
+        CreateDungeonRunCommand request,
+        MobRules mobs,
+        EncounterRules encounters
+    )
     {
         if (run.Participants.Count != run.HeroIds.Count)
             throw new InvalidOperationException("The full starting party is required.");
 
-        var fields = new StartedFields
+        // The schema prefix changes for rule changes that have no configuration field.
+        var rules = JsonSerializer.SerializeToUtf8Bytes(
+            new
+            {
+                DungeonRun.GateWait,
+                Encounters = run.CombatRules(encounters),
+                mobs.WanderRadius,
+                Kinds = mobs.Kinds.OrderBy(k => k.Key),
+            }
+        );
+        var fields = new DungeonRunStarted
         {
+            DungeonId = run.Id.ToString("D"),
+            GameSessionId = run.GameSessionId.ToString("D"),
+            InitialFloorNumber = (uint)(run.CurrentFloor + 1),
+            Participants = { run.Participants.Select(RunCollectionEvent.ActorOf) },
             DungeonLevel = (uint)run.DungeonLevel,
             GeneratorVersion = (uint)run.GeneratorVersion,
-            RulesetVersion = "1",
+            RulesetVersion = "2-" + Convert.ToHexStringLower(SHA256.HashData(rules)),
             FloorCount = (uint)run.FloorCount,
             RoomCount = (uint)run.RoomCount,
         };
@@ -39,15 +59,7 @@ internal static class DungeonRunStartedMessage
             );
 
         return RunCollectionEvent.Create(run, run.StartedAt, EventType, envelope =>
-        {
-            envelope.DungeonRunStarted = new DungeonRunStarted
-            {
-                DungeonId = run.Id.ToString("D"),
-                GameSessionId = run.GameSessionId.ToString("D"),
-                InitialFloorNumber = (uint)(run.CurrentFloor + 1),
-                Participants = { run.Participants.Select(RunCollectionEvent.ActorOf) },
-            };
-            envelope.DungeonRunStarted.MergeFrom(fields.ToByteArray());
-        });
+            envelope.DungeonRunStarted = fields
+        );
     }
 }

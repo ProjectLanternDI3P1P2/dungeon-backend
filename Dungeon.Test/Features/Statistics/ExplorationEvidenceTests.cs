@@ -21,6 +21,7 @@ using Dungeon.Domain.Services.Generation;
 using Dungeon.Domain.ValueObjects;
 using Dungeon.Test.TestSupport;
 using FluentAssertions;
+using Leaderboard.Contracts.Collection.V1;
 using Moq;
 using Serilog.Core;
 
@@ -50,8 +51,8 @@ public sealed class ExplorationEvidenceTests
             .Setup(r => r.FindHeroesInActiveRunAsync(It.IsAny<IReadOnlyCollection<Guid>>(), token))
             .ReturnsAsync(Array.Empty<Guid>());
         store
-            .Setup(r => r.ReadObservationsAsync(It.IsAny<Guid>(), token))
-            .ReturnsAsync(observations);
+            .Setup(r => r.ReadObservationsAsync(It.IsAny<Guid>()))
+            .Returns(() => observations.ToAsyncEnumerable());
         store
             .Setup(r => r.AddOutboxMessage(It.IsAny<OutboxMessage>()))
             .Callback<OutboxMessage>(outbox.Add);
@@ -159,7 +160,8 @@ public sealed class ExplorationEvidenceTests
         bool knockout,
         TimeSpan wait = default,
         TimeSpan combat = default,
-        bool confirmed = true
+        bool confirmed = true,
+        bool verified = false
     )
     {
         await Step();
@@ -183,8 +185,10 @@ public sealed class ExplorationEvidenceTests
             combatId,
             EncounterOutcome.Won,
             participants,
-            [],
-            now
+            verified ? [encounter.BossElementId!.Value] : [],
+            now,
+            StartedAt: verified ? now - combat : null,
+            IsSimulated: verified ? false : null
         );
         var handler = new ResolveEncounterCommandHandler(
             store.Object,
@@ -206,10 +210,13 @@ public sealed class ExplorationEvidenceTests
         var batches = outbox.Where(m => m.RoutingKey == "dungeon.evidence-batch.v1").ToArray();
         var records = batches
             .SelectMany(m =>
-                JsonSerializer.Deserialize<JsonElement[]>(
-                    ExplorationEnvelope.Parser.ParseFrom(m.Body).EvidenceBatch.RecordsJson
-                )!
-            )
+            {
+                var message = GameEventEnvelope.Parser.ParseFrom(m.Body);
+                GameEventContract.Validate(message).Should().BeEmpty();
+                return message.TypedEvidence.Records.Select(row =>
+                    JsonSerializer.Deserialize<JsonElement>(CollectionRecords.WriteEvidence(row))
+                );
+            })
             .ToArray();
         var closure = records.Single(r => Code(r) == "D14");
         foreach (var stream in closure.GetProperty("streams").EnumerateArray())
@@ -470,7 +477,7 @@ public sealed class ExplorationEvidenceTests
             .EnumerateArray()
             .Single(s => s.GetProperty("kind").GetString() == code);
 
-    private static JsonElement[] Timeline(JsonElement[] rows, Guid hero)
+    private static JsonElement[] Timeline(JsonElement[] rows, Guid hero, string policy = "1")
     {
         var activity = rows.Where(r =>
                 Code(r) == "D13" && r.GetProperty("hero_id").GetGuid() == hero
@@ -483,7 +490,7 @@ public sealed class ExplorationEvidenceTests
         for (int i = 0; i < activity.Length; i++)
         {
             var interval = activity[i];
-            interval.GetProperty("policy_version").GetString().Should().Be("1");
+            interval.GetProperty("policy_version").GetString().Should().Be(policy);
             var start = interval.GetProperty("started_at").GetDateTimeOffset();
             var end = interval.GetProperty("ended_at").GetDateTimeOffset();
             start
@@ -604,6 +611,58 @@ public sealed class ExplorationEvidenceTests
         Duration(other, "ghost").Should().Be(TimeSpan.FromMinutes(8));
         Duration(other, "active").Should().Be(TimeSpan.FromMinutes(7));
         Stream(rows, "D13").GetProperty("complete").GetBoolean().Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task CombatReportBeforeOpeningReply_CertifiesTimingPhysicalContactAndLivingParty()
+    {
+        await Start();
+        now += TimeSpan.FromMinutes(3);
+        await DefeatBoss(
+            true,
+            TimeSpan.FromMinutes(5),
+            TimeSpan.FromMinutes(4),
+            confirmed: false,
+            verified: true
+        );
+        now += TimeSpan.FromMinutes(8);
+        await Step();
+        await Step();
+        var rows = await Finish();
+        var first = Timeline(rows, lead.HeroId, "2");
+        Duration(first, "waiting").Should().Be(TimeSpan.FromMinutes(5));
+        Duration(first, "active").Should().Be(TimeSpan.FromMinutes(15));
+        Stream(rows, "D13").GetProperty("complete").GetBoolean().Should().BeTrue();
+        var contact = rows.Single(r => Code(r) == "D09");
+        contact.GetProperty("contact_hero_id").GetGuid().Should().Be(lead.HeroId);
+        contact.GetProperty("initiator_hero_id").GetGuid().Should().Be(lead.HeroId);
+        var gate = rows.Single(r => Code(r) == "D10");
+        gate.GetProperty("party_size").GetInt32().Should().Be(2);
+        gate.GetProperty("living_party_size").GetInt32().Should().Be(1);
+        var closure = rows.Single(r => Code(r) == "D14");
+        closure.GetProperty("is_simulated").GetBoolean().Should().BeFalse();
+        var message = outbox.Single(m => m.RoutingKey == "dungeon.combat-resolved.v1");
+        var boss = Progression
+            .Combat.V1.CombatResolved.Parser.ParseFrom(message.Body)
+            .DefeatedMonsters.Single();
+        boss.IsBoss.Should().BeTrue();
+        boss.IsMiniBoss.Should().BeFalse();
+        boss.IsFinalGuardian.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task EffectAppliedWithoutAnObservation_PreventsCertification()
+    {
+        await Start();
+        await DefeatBoss(false);
+        run.DrinkPotion(
+            lead.HeroId,
+            [new PotionEffect(PotionEffectKind.RestoreHp, false, 10)],
+            new HeroMaximums(80, 60)
+        );
+        var closure = (await Finish()).Single(r => Code(r) == "D14");
+        closure.GetProperty("expected_effect_count").GetInt32().Should().Be(1);
+        closure.GetProperty("complete").GetBoolean().Should().BeFalse();
     }
 
     [Fact]

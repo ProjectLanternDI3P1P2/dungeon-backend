@@ -5,11 +5,18 @@ public interface ICombatGateway
 {
     /// <returns>The id of the fight Combat opened (the same one for a retried request).</returns>
     /// <exception cref="CombatUnavailableException">Combat cannot be reached or refused the fight.</exception>
-    Task<Guid> CreateCombatAsync(
+    Task<CombatOpening> CreateCombatAsync(
         CombatEncounterRequest request,
         CancellationToken cancellationToken
     );
 }
+
+/// <summary>Authoritative start and provenance are absent from legacy Combat replies.</summary>
+public sealed record CombatOpening(
+    Guid CombatId,
+    DateTimeOffset? StartedAt = null,
+    bool? IsSimulated = null
+);
 
 /// <param name="EncounterId">Idempotency key of the call (command id).</param>
 /// <param name="Floor">1-based floor (Combat's convention).</param>

@@ -52,6 +52,10 @@ message ReportCombatResultRequest {
   // Actual end of the fight. Keep this instant across all reporting retries.
   // For older callers, Dungeon uses the time it accepted the report.
   google.protobuf.Timestamp ended_at = 8;
+  // Immutable start of this combat, including on retries and immediate defeats.
+  google.protobuf.Timestamp started_at = 9;
+  // True if Player or Reward data was substituted for any participant.
+  optional bool is_simulated = 10;
 }
 
 message HeroFinalState {

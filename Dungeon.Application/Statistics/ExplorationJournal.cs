@@ -117,6 +117,9 @@ internal sealed class ExplorationJournal(
                     position.Y,
                     Kind = kind,
                     PartySize = kind == "gate" ? run.Participants.Count : (int?)null,
+                    LivingPartySize = kind == "gate"
+                        ? run.Participants.Count(p => !p.IsGhost)
+                        : (int?)null,
                     hero.IsGhost,
                     command.CommandId,
                 }
@@ -153,6 +156,7 @@ internal sealed class ExplorationJournal(
                 RoomKey = RoomKey(floor.Index + 1, encounter.RoomId),
                 HeroId = heroId,
                 InitiatorHeroId = heroId,
+                encounter.ContactHeroId,
                 Trigger = DungeonContract.Name(encounter.Trigger),
                 GuardianRole = guardian,
                 Mobs = pack,

@@ -27,6 +27,7 @@ public sealed class EncounterCombatStarter(
         DungeonRun? run = await repository.GetByIdAsync(runId, cancellationToken);
         if (
             run?.OpenEncounter is not RunEncounter encounter
+            || run.Status != DungeonRunStatus.Active
             || encounter.Status is not (EncounterStatus.Pending or EncounterStatus.Failed)
         )
         {
@@ -73,9 +74,19 @@ public sealed class EncounterCombatStarter(
 
         try
         {
-            Guid combatId = await combatGateway.CreateCombatAsync(request, cancellationToken);
+            CombatOpening opened = await combatGateway.CreateCombatAsync(
+                request,
+                cancellationToken
+            );
+            Guid combatId = opened.CombatId;
             await sender.Send(
-                new MarkEncounterCombatStartedCommand(run.Id, encounter.Id, combatId),
+                new MarkEncounterCombatStartedCommand(
+                    run.Id,
+                    encounter.Id,
+                    combatId,
+                    opened.StartedAt,
+                    opened.IsSimulated
+                ),
                 cancellationToken
             );
             logger.Information(

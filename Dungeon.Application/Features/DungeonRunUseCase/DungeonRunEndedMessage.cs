@@ -1,11 +1,8 @@
-using Dungeon.Application.Statistics;
 using Dungeon.Domain.Entities;
 using Dungeon.Domain.Enums;
 using Dungeon.Domain.ValueObjects;
-using Google.Protobuf;
 using Google.Protobuf.WellKnownTypes;
 using Leaderboard.Contracts.Collection.V1;
-using FinalHero = Dungeon.Application.Statistics.FinalHero;
 
 namespace Dungeon.Application.Features.DungeonRunUseCase;
 
@@ -33,10 +30,7 @@ internal static class DungeonRunEndedMessage
             return null;
 
         // Sandbox runs and runs started by older Player clients cannot name their players.
-        if (
-            run.Participants.Count == 0
-            || run.Participants.Any(participant => participant.PlayerId is null)
-        )
+        if (!run.HasRoster || run.Participants.Any(participant => participant.PlayerId is null))
             return null;
 
         // The winners are the survivors of the last boss fight. Player also checks
@@ -52,13 +46,45 @@ internal static class DungeonRunEndedMessage
         }
 
         // The winners keep their existing meaning. Evidence covers the entire original party.
-        var evidence = new EndedFields
+        var evidence = new DungeonRunEnded
         {
+            DungeonId = run.Id.ToString("D"),
+            GameSessionId = run.GameSessionId.ToString("D"),
+            Outcome = run.Status switch
+            {
+                DungeonRunStatus.Won => RunOutcome.Won,
+                DungeonRunStatus.Lost => RunOutcome.Lost,
+                DungeonRunStatus.Abandoned => RunOutcome.Abandoned,
+                _ => throw new InvalidOperationException(
+                    $"Run status '{run.Status}' is not an end."
+                ),
+            },
+            FinalFloorNumber = (uint)(run.CurrentFloor + 1),
+            Participants = { participants.Select(RunCollectionEvent.ActorOf) },
             CompletionRevision = 1,
             CoverageId = Guid.NewGuid().ToString("D"),
             CoverageStart = Timestamp.FromDateTimeOffset(run.StartedAt),
             Complete = true,
         };
+        // When everyone left there is no live participant to anchor the event.
+        // The last leavers identify this abandonment, never winners or eligible heroes.
+        if (run.Participants.Count == 0)
+        {
+            foreach (var departure in run.Departures.Where(d => d.LeftAt == endedAt))
+                evidence.Participants.Add(
+                    new Actor
+                    {
+                        HeroId = departure.HeroId.ToString("D"),
+                        PlayerId = departure.PlayerId.ToString("D"),
+                    }
+                );
+            if (evidence.Participants.Count == 0)
+                return null;
+        }
+        if (run.Encounters.Any(e => e.IsSimulated is true))
+            evidence.IsSimulated = true;
+        else if (run.Encounters.All(e => e.IsSimulated is false))
+            evidence.IsSimulated = false;
         if (terminalCombatId is { } combatId)
             evidence.TerminalCombatId = combatId.ToString("D");
 
@@ -90,24 +116,7 @@ internal static class DungeonRunEndedMessage
         }
 
         return RunCollectionEvent.Create(run, endedAt, EventType, envelope =>
-        {
-            envelope.DungeonRunEnded = new DungeonRunEnded
-            {
-                DungeonId = run.Id.ToString("D"),
-                GameSessionId = run.GameSessionId.ToString("D"),
-                Outcome = run.Status switch
-                {
-                    DungeonRunStatus.Won => RunOutcome.Won,
-                    DungeonRunStatus.Lost => RunOutcome.Lost,
-                    DungeonRunStatus.Abandoned => RunOutcome.Abandoned,
-                    _ => throw new InvalidOperationException(
-                        $"Run status '{run.Status}' is not an end."
-                    ),
-                },
-                FinalFloorNumber = (uint)(run.CurrentFloor + 1),
-                Participants = { participants.Select(RunCollectionEvent.ActorOf) },
-            };
-            envelope.DungeonRunEnded.MergeFrom(evidence.ToByteArray());
-        });
+            envelope.DungeonRunEnded = evidence
+        );
     }
 }

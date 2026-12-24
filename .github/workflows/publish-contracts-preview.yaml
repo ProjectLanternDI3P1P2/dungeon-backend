@@ -1,0 +1,18 @@
+name: Publish a contracts preview
+
+on:
+  pull_request:
+    branches: [dev]
+    types: [opened, synchronize, reopened, ready_for_review]
+  push:
+    tags: ["contracts-preview-v*-*"]
+
+permissions: {}
+
+jobs:
+  preview:
+    permissions:
+      contents: read
+      packages: write
+      pull-requests: write
+    uses: ProjectLanternDI3P1P2/leaderboard-backend/.github/workflows/_contract-preview.yaml@6c78ba695d770e8177fa331e998d2021e83c75e1

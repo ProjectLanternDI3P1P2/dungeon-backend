@@ -9,6 +9,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
+using Reward.Contracts.V1;
 
 namespace Dungeon.Test.Integration;
 
@@ -52,6 +53,11 @@ public sealed class DungeonWebApplicationFactory(
             // A test player connects with its player id as X-User-Id.
             services.RemoveAll<IPlayerIdentityClient>();
             services.AddSingleton<IPlayerIdentityClient, PlayerIdAsUserIdIdentityClient>();
+            services.RemoveAll<RewardInventoryService.RewardInventoryServiceClient>();
+            services.AddSingleton<
+                RewardInventoryService.RewardInventoryServiceClient,
+                RunInventoryRecorder
+            >();
         });
         if (configureServices is not null)
         {

@@ -1,0 +1,50 @@
+name: Update contract dependencies
+
+on:
+  push:
+    branches: [dev]
+  schedule:
+    - cron: "17 */2 * * *"
+    - cron: "41 3 * * 0"
+  workflow_dispatch:
+    inputs:
+      preview:
+        description: "Optional producer and PR, e.g. Combat.Contracts#114. Leave empty to follow existing pins."
+        type: string
+        required: false
+      dry_run:
+        description: Report proposed changes without opening a PR
+        type: boolean
+        default: true
+      audit:
+        description: Audit preview retention without deleting anything
+        type: boolean
+        default: false
+
+permissions: {}
+
+jobs:
+  sync:
+    if: github.ref == 'refs/heads/dev' && github.event.schedule != '41 3 * * 0' && !inputs.audit
+    permissions:
+      contents: read
+      packages: read
+    uses: ProjectLanternDI3P1P2/leaderboard-backend/.github/workflows/_contract-maintenance.yaml@6c78ba695d770e8177fa331e998d2021e83c75e1
+    with:
+      operation: sync
+      preview: ${{ inputs.preview || '' }}
+      dry_run: ${{ inputs.dry_run || false }}
+    secrets:
+      BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
+
+  retention:
+    if: github.ref == 'refs/heads/dev' && (github.event.schedule == '41 3 * * 0' || inputs.audit)
+    permissions:
+      contents: read
+      packages: write
+    uses: ProjectLanternDI3P1P2/leaderboard-backend/.github/workflows/_contract-maintenance.yaml@6c78ba695d770e8177fa331e998d2021e83c75e1
+    with:
+      operation: ${{ github.event_name == 'schedule' && 'cleanup' || 'audit' }}
+      dry_run: ${{ github.event_name != 'schedule' }}
+    secrets:
+      BOT_TOKEN: ${{ secrets.BOT_TOKEN }}

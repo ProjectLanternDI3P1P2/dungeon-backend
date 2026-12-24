@@ -27,7 +27,16 @@ public class CombatGrpcClientTests
             .Callback<CreateCombatRequest, CallOptions>((request, _) => sent = request)
             .Returns(
                 new AsyncUnaryCall<CreateCombatResponse>(
-                    Task.FromResult(new CreateCombatResponse { CombatId = combatId.ToString() }),
+                    Task.FromResult(
+                        new CreateCombatResponse
+                        {
+                            CombatId = combatId.ToString(),
+                            StartedAt = Google.Protobuf.WellKnownTypes.Timestamp.FromDateTimeOffset(
+                                DateTimeOffset.UnixEpoch
+                            ),
+                            IsSimulated = false,
+                        }
+                    ),
                     Task.FromResult(new Metadata()),
                     () => Status.DefaultSuccess,
                     () => [],
@@ -55,13 +64,10 @@ public class CombatGrpcClientTests
         );
 
         // Act
-        Guid result = await client.CreateCombatAsync(
-            request,
-            TestContext.Current.CancellationToken
-        );
+        var result = await client.CreateCombatAsync(request, TestContext.Current.CancellationToken);
 
         // Assert
-        result.Should().Be(combatId);
+        result.Should().Be(new CombatOpening(combatId, DateTimeOffset.UnixEpoch, false));
         sent!.DungeonLevel.Should().Be(3);
         sent.RoomKey.Should().Be("f2/r1");
         (request with { RoomId = null }).RoomKey.Should().Be("f2/corridor");

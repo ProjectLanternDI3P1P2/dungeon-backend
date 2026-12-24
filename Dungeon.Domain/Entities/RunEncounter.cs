@@ -34,8 +34,14 @@ public sealed class RunEncounter
 
     public Guid? CombatId { get; private set; }
 
-    /// <summary>First confirmation received by Dungeon. Before that the party waits, including retries.</summary>
+    /// <summary>Combat's effective start. Legacy fights only have Dungeon's first acknowledgement.</summary>
     public DateTimeOffset? CombatStartedAt { get; private set; }
+
+    public bool? CombatStartVerified { get; private set; }
+    public bool? IsSimulated { get; private set; }
+
+    // Recorded in the D09 observation of this command, before the next turn can move the group.
+    public Guid? ContactHeroId { get; private init; }
 
     /// <summary>The effective end reported by Combat, as used for D04 and D02.</summary>
     public DateTimeOffset? ResolvedAt { get; private set; }
@@ -59,7 +65,8 @@ public sealed class RunEncounter
         int? roomId,
         IReadOnlyList<Guid> mobElementIds,
         Guid? bossElementId,
-        int turn
+        int turn,
+        Guid? contactHeroId = null
     )
     {
         if (mobElementIds.Count == 0 && bossElementId is null)
@@ -80,17 +87,28 @@ public sealed class RunEncounter
             _mobElementIds = [.. mobElementIds],
             BossElementId = bossElementId,
             CreatedOnTurn = turn,
+            ContactHeroId = contactHeroId,
         };
     }
 
-    internal void CombatStarted(Guid combatId, DateTimeOffset? startedAt)
+    internal void CombatStarted(
+        Guid combatId,
+        DateTimeOffset? startedAt,
+        bool verified,
+        bool? simulated
+    )
     {
         if (Status == EncounterStatus.Resolved)
         {
             return;
         }
 
-        CombatStartedAt ??= startedAt;
+        if (CombatStartedAt is null || (CombatStartVerified != true && verified))
+        {
+            CombatStartedAt = startedAt;
+            CombatStartVerified = verified && startedAt.HasValue;
+        }
+        IsSimulated = simulated == true ? true : IsSimulated ?? simulated;
         Status = EncounterStatus.Active;
         CombatId = combatId;
     }
@@ -108,9 +126,18 @@ public sealed class RunEncounter
         EncounterOutcome outcome,
         int turn,
         DateTimeOffset? resolvedAt,
-        Guid[] knockedOutHeroIds
+        Guid[] knockedOutHeroIds,
+        DateTimeOffset? startedAt,
+        bool? simulated
     )
     {
+        // A short combat can finish before the response to CreateCombat reaches Dungeon.
+        if (startedAt.HasValue)
+        {
+            CombatStartedAt = startedAt;
+            CombatStartVerified = true;
+        }
+        IsSimulated = simulated == true ? true : IsSimulated ?? simulated;
         Status = EncounterStatus.Resolved;
         CombatId = combatId;
         Outcome = outcome;
