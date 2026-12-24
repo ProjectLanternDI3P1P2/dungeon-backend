@@ -61,8 +61,8 @@ public class MobTurnIdleTests
         PaceNorthAndSouth(run, dungeon, 1);
 
         // Assert
-        run.Mobs[0].IsAggro.Should().BeFalse();
-        StepsTo(run.Mobs[0].Position, centre).Should().Be(7);
+        run.MobsInOrder()[0].IsAggro.Should().BeFalse();
+        StepsTo(run.MobsInOrder()[0].Position, centre).Should().Be(7);
     }
 
     [Fact]
@@ -81,11 +81,11 @@ public class MobTurnIdleTests
                 dungeon,
                 MobRules.Default
             );
-            visited.Add(run.Mobs[0].Position);
+            visited.Add(run.MobsInOrder()[0].Position);
         }
 
         // Assert
-        run.Mobs[0].IsAggro.Should().BeFalse();
+        run.MobsInOrder()[0].IsAggro.Should().BeFalse();
         visited.Should().OnlyContain(tile => floor.GetRoomId(tile) == 1);
         visited.Should().HaveCountGreaterThan(1, "a wandering mob does not stand still");
     }
@@ -101,7 +101,7 @@ public class MobTurnIdleTests
 
         // Assert
         run.DiscoveredRoomIds.Should().NotContain(1);
-        run.Mobs[0].Position.Should().Be(new Position(17, 2));
+        run.MobsInOrder()[0].Position.Should().Be(new Position(17, 2));
     }
 
     [Fact]
@@ -125,8 +125,8 @@ public class MobTurnIdleTests
 
         // Assert
         run.DiscoveredRoomIds.Should().Contain(1);
-        run.Mobs[0].IsAggro.Should().BeFalse();
-        run.Mobs[0].Position.Should().Be(new Position(20, 2));
+        run.MobsInOrder()[0].IsAggro.Should().BeFalse();
+        run.MobsInOrder()[0].Position.Should().Be(new Position(20, 2));
     }
 
     [Fact]
@@ -148,9 +148,12 @@ public class MobTurnIdleTests
 
             // Assert
             second
-                .Mobs.Select(mob => (mob.Position, mob.IsAggro, mob.IsActive))
+                .MobsInOrder()
+                .Select(mob => (mob.Position, mob.IsAggro, mob.IsActive))
                 .Should()
-                .Equal(first.Mobs.Select(mob => (mob.Position, mob.IsAggro, mob.IsActive)));
+                .Equal(
+                    first.MobsInOrder().Select(mob => (mob.Position, mob.IsAggro, mob.IsActive))
+                );
         }
     }
 }

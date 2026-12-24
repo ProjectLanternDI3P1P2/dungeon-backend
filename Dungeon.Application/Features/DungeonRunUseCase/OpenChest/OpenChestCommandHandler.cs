@@ -1,6 +1,7 @@
 using Dungeon.Application.Messaging;
 using Dungeon.Application.Models;
 using Dungeon.Application.Ports;
+using Dungeon.Application.Statistics;
 using Dungeon.Domain.Entities;
 using Dungeon.Domain.Exceptions;
 using Dungeon.Domain.Repositories;
@@ -24,7 +25,7 @@ public sealed class OpenChestCommandHandler(
     IPlayerIdentityClient playerIdentity
 ) : IRequestHandler<OpenChestCommand, ChestLoot>
 {
-    // TODO: derive this from the dungeon run once its difficulty is modelled.
+    // Known limit: fixed until the difficulty of a dungeon run is modelled.
     private const string DefaultRewardDifficulty = "NORMAL";
 
     public async Task<ChestLoot> Handle(
@@ -63,7 +64,8 @@ public sealed class OpenChestCommandHandler(
 
         // Refused before any call to Rewards when the chest is out of reach, already opened or
         // the party is in a fight.
-        run.OpenChest(request.ElementId, dungeonProvider.Get(run), openedAt, opener?.PlayerId);
+        var dungeon = dungeonProvider.Get(run);
+        run.OpenChest(request.ElementId, dungeon, openedAt, opener?.PlayerId);
 
         // Rewards owns the contents; Dungeon only records the confirmed opening. The state change
         // is transactional with the command: a failed reward call or event publication rolls it
@@ -72,9 +74,19 @@ public sealed class OpenChestCommandHandler(
             run.Id,
             run.CurrentFloor,
             request.ElementId,
-            heroId,
+            opener,
             cancellationToken
         );
+        var chest = dungeon
+            .Floors[run.CurrentFloor]
+            .Elements.Single(e => e.Id == request.ElementId);
+        if (opener is not null)
+            new ExplorationJournal(dungeonRunRepository, run, openedAt).Chest(
+                request,
+                opener,
+                chest,
+                loot
+            );
         dungeonRunRepository.AddOutboxMessage(
             OutboxMessages.From(
                 ChestOpenedMessageFactory.Create(
@@ -83,7 +95,14 @@ public sealed class OpenChestCommandHandler(
                     run.Seed.ToString(),
                     run.CurrentFloor,
                     request.ElementId,
-                    openedAt
+                    openedAt,
+                    new OpeningContext(
+                        opener?.HeroId,
+                        opener?.PlayerId,
+                        ExplorationJournal.RoomKey(run.CurrentFloor + 1, chest.RoomId),
+                        request.CommandId,
+                        loot.RewardId
+                    )
                 )
             )
         );
@@ -104,9 +123,11 @@ public sealed class OpenChestCommandHandler(
             request.RunId,
             cancellationToken
         );
-        Guid? heroId = (
-            await playerIdentity.FindCallerHeroAsync(run, request.ExternalUserId, cancellationToken)
-        )?.HeroId;
+        RunParticipant? opener = await playerIdentity.FindCallerHeroAsync(
+            run,
+            request.ExternalUserId,
+            cancellationToken
+        );
         OpenedChest? opened = run.OpenedChests.FirstOrDefault(chest =>
             chest.ElementId == request.ElementId
         );
@@ -119,17 +140,17 @@ public sealed class OpenChestCommandHandler(
             run.Id,
             opened.Floor,
             request.ElementId,
-            heroId,
+            opener,
             cancellationToken
         );
-        return ForOpener(loot, heroId);
+        return ForOpener(loot, opener?.HeroId);
     }
 
     private Task<ChestLoot> GenerateLootAsync(
         Guid runId,
         int floor,
         Guid elementId,
-        Guid? heroId,
+        RunParticipant? opener,
         CancellationToken cancellationToken
     ) =>
         rewardClient.GenerateChestLootAsync(
@@ -139,7 +160,7 @@ public sealed class OpenChestCommandHandler(
             floor + 1,
             // Dungeon runs do not expose a difficulty yet; Rewards' local table uses NORMAL.
             DefaultRewardDifficulty,
-            heroId,
+            opener?.PlayerId is Guid owner ? new PartyMember(owner, opener.HeroId) : null,
             cancellationToken
         );
 

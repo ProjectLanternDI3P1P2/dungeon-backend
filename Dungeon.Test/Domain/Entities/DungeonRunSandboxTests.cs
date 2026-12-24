@@ -104,14 +104,16 @@ public class DungeonRunSandboxTests
         run.MoveHero(Direction.South, dungeon, MobRules.Default);
 
         // Assert
-        run.Mobs.Select(mob => mob.Kind)
+        run.MobsInOrder()
+            .Select(mob => mob.Kind)
             .Should()
             .BeEquivalentTo(new[] { EnemyKind.Zombie, EnemyKind.Bat });
-        run.Mobs.Select(mob => mob.ElementId)
+        run.MobsInOrder()
+            .Select(mob => mob.ElementId)
             .Should()
             .OnlyContain(id => id != Guid.Empty)
             .And.OnlyHaveUniqueItems();
-        run.Mobs.Should().OnlyContain(mob => mob.IsActive && mob.IsAggro);
+        run.MobsInOrder().Should().OnlyContain(mob => mob.IsActive && mob.IsAggro);
         run.Turn.Should().Be(3);
     }
 
@@ -128,7 +130,7 @@ public class DungeonRunSandboxTests
         // Assert
         onHero.Should().Throw<InvalidSpawnException>();
         onWall.Should().Throw<InvalidSpawnException>();
-        run.Mobs.Should().BeEmpty();
+        run.MobsInOrder().Should().BeEmpty();
     }
 
     [Fact]

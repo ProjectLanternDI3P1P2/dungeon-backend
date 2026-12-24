@@ -11,6 +11,8 @@ public class DungeonDbContext(DbContextOptions<DungeonDbContext> options) : DbCo
 
     public DbSet<DungeonCommandReceipt> DungeonCommandReceipts => Set<DungeonCommandReceipt>();
 
+    public DbSet<RunObservation> RunObservations => Set<RunObservation>();
+
     public virtual DbSet<OpenedChest> OpenedChests { get; set; }
 
     public virtual DbSet<OutboxMessage> OutboxMessages { get; set; }

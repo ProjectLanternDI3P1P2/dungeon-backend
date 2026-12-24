@@ -46,7 +46,10 @@ public class CombatGrpcClientTests
             1,
             false,
             [new CombatEncounterHero(Guid.NewGuid(), null, null, playerId)],
-            [new CombatEncounterMonster(Guid.NewGuid(), false)],
+            [
+                new CombatEncounterMonster(Guid.NewGuid(), false),
+                new CombatEncounterMonster(Guid.NewGuid(), false, IsMiniBoss: true),
+            ],
             3,
             [spectatorId]
         );
@@ -60,6 +63,12 @@ public class CombatGrpcClientTests
         // Assert
         result.Should().Be(combatId);
         sent!.DungeonLevel.Should().Be(3);
+        sent.RoomKey.Should().Be("f2/r1");
+        (request with { RoomId = null }).RoomKey.Should().Be("f2/corridor");
+        (request with { RoomId = 0 }).RoomKey.Should().Be("f2/r0");
+        sent.Monsters[0].IsMiniBoss.Should().BeFalse();
+        sent.Monsters[1].IsMiniBoss.Should().BeTrue();
+        sent.Monsters[1].IsBoss.Should().BeFalse();
         sent.Participants.Single().PlayerId.Should().Be(playerId.ToString("D"));
         sent.SpectatorPlayerIds.Should().Equal(spectatorId.ToString("D"));
     }

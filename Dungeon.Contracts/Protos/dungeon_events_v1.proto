@@ -33,4 +33,11 @@ message ChestOpened {
   int32 floor = 4;
   string element_id = 5;
   string opened_at_utc = 6;
+  optional string opener_hero_id = 7;
+  optional string opener_player_id = 8;
+  optional uint32 floor_number = 9; // 1-based. The legacy floor field remains 0-based.
+  optional string room_key = 10;
+  optional string command_id = 11;
+  optional string chest_id = 12;
+  optional string reward_id = 13;
 }

@@ -1,4 +1,5 @@
 using Dungeon.Application.Ports;
+using Dungeon.Application.Statistics;
 using Dungeon.Domain.Entities;
 using Dungeon.Domain.Repositories;
 using Dungeon.Domain.Services;
@@ -19,6 +20,15 @@ public sealed class CloseGateCommandHandler(
             request.RunId,
             cancellationToken
         );
-        return run.ApplyGateDeadline(clock.UtcNow, dungeonProvider.Get(run));
+        var dungeon = dungeonProvider.Get(run);
+        var now = clock.UtcNow;
+        int previous = run.CurrentFloor;
+        if (!run.ApplyGateDeadline(now, dungeon))
+            return false;
+        new ExplorationJournal(dungeonRunRepository, run, now).Transition(
+            previous,
+            dungeon.Floors[run.CurrentFloor]
+        );
+        return true;
     }
 }

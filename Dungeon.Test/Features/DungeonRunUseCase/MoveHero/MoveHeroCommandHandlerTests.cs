@@ -76,8 +76,8 @@ public class MoveHeroCommandHandlerTests
         );
 
         // Assert
-        _run.Mobs.Should().NotBeEmpty();
-        _run.Mobs.Should().OnlyContain(mob => mob.IsAggro);
+        _run.MobsInOrder().Should().NotBeEmpty();
+        _run.MobsInOrder().Should().OnlyContain(mob => mob.IsAggro);
         _run.HeroPosition.Should().Be(new Position(centre.X + 1, centre.Y));
     }
 

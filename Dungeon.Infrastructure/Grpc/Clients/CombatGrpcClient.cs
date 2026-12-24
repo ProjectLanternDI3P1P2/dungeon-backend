@@ -27,7 +27,8 @@ public sealed class CombatGrpcClient(
             EncounterType = request.IsBoss ? EncounterType.Boss : EncounterType.Enemy,
             RunId = request.RunId.ToString(),
             Floor = request.Floor,
-            RoomId = request.RoomId,
+            RoomId = request.RoomId ?? 0,
+            RoomKey = request.RoomKey,
             DungeonLevel = request.DungeonLevel,
         };
         foreach (CombatEncounterHero hero in request.Heroes)
@@ -57,6 +58,7 @@ public sealed class CombatGrpcClient(
                 {
                     ElementId = monster.ElementId.ToString(),
                     IsBoss = monster.IsBoss,
+                    IsMiniBoss = monster.IsMiniBoss,
                 }
             );
         }

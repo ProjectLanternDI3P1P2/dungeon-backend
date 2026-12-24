@@ -10,7 +10,7 @@ namespace Dungeon.Application.Features.DungeonRunUseCase.CreateDungeonRun;
 /// <param name="RunId">Chosen by the caller, so that a retried request is idempotent (ADR-0025).</param>
 /// <param name="Seed">Null for a new dungeon; an existing seed to replay a shared adventure.</param>
 /// <param name="Participants">
-/// The party, locked for the whole run: one player and hero solo, up to four in multiplayer.
+/// The initial party of one to four heroes. Departures keep this starting size for group XP.
 /// Null when the run is started without a roster (REST sandbox).
 /// </param>
 /// <param name="RequestedByPlayerId">The player who asked to start the run; null without a roster.</param>
@@ -28,5 +28,10 @@ public record CreateDungeonRunCommand(
     Guid? RequestedByPlayerId = null,
     Guid? CreatorPlayerId = null,
     IReadOnlyList<Guid>? SandboxHeroIds = null,
-    int DungeonLevel = 1
+    int DungeonLevel = 1,
+    string? Origin = null,
+    Guid? MatchmakingGroupId = null,
+    IReadOnlyList<HeroAtStart>? Roster = null
 ) : ICommand;
+
+public sealed record HeroAtStart(Guid HeroId, string ClassCode, uint DungeonLevel, uint HeroLevel);

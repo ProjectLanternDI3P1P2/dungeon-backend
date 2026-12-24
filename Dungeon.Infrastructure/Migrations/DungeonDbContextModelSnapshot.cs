@@ -18,7 +18,7 @@ namespace Dungeon.Infrastructure.Migrations
         {
 #pragma warning disable 612, 618
             modelBuilder
-                .HasAnnotation("ProductVersion", "10.0.11")
+                .HasAnnotation("ProductVersion", "10.0.16")
                 .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
@@ -223,6 +223,28 @@ namespace Dungeon.Infrastructure.Migrations
                     b.ToTable("Players");
                 });
 
+            modelBuilder.Entity("Dungeon.Domain.Entities.RunObservation", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<string>("Data")
+                        .IsRequired()
+                        .HasColumnType("jsonb");
+
+                    b.Property<Guid>("RunId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("RunId", "Id");
+
+                    b.ToTable("DungeonRunObservations", (string)null);
+                });
+
             modelBuilder.Entity("Dungeon.Infrastructure.Persistence.Presence.RunConnection", b =>
                 {
                     b.Property<Guid>("RunId")
@@ -272,6 +294,28 @@ namespace Dungeon.Infrastructure.Migrations
 
             modelBuilder.Entity("Dungeon.Domain.Entities.DungeonRun", b =>
                 {
+                    b.OwnsMany("Dungeon.Domain.Entities.RunDeparture", "Departures", b1 =>
+                        {
+                            b1.Property<Guid>("DungeonRunId")
+                                .HasColumnType("uuid");
+
+                            b1.Property<Guid>("HeroId")
+                                .HasColumnType("uuid");
+
+                            b1.Property<DateTimeOffset>("LeftAt")
+                                .HasColumnType("timestamp with time zone");
+
+                            b1.Property<Guid>("PlayerId")
+                                .HasColumnType("uuid");
+
+                            b1.HasKey("DungeonRunId", "HeroId");
+
+                            b1.ToTable("DungeonRunDepartures", (string)null);
+
+                            b1.WithOwner()
+                                .HasForeignKey("DungeonRunId");
+                        });
+
                     b.OwnsMany("Dungeon.Domain.Entities.RunEncounter", "Encounters", b1 =>
                         {
                             b1.Property<Guid>("Id")
@@ -284,6 +328,9 @@ namespace Dungeon.Infrastructure.Migrations
                             b1.Property<Guid?>("CombatId")
                                 .HasColumnType("uuid");
 
+                            b1.Property<DateTimeOffset?>("CombatStartedAt")
+                                .HasColumnType("timestamp with time zone");
+
                             b1.Property<int>("CreatedOnTurn")
                                 .HasColumnType("integer");
 
@@ -293,9 +340,15 @@ namespace Dungeon.Infrastructure.Migrations
                             b1.Property<int>("Floor")
                                 .HasColumnType("integer");
 
+                            b1.PrimitiveCollection<Guid[]>("KnockedOutHeroIds")
+                                .HasColumnType("uuid[]");
+
                             b1.Property<string>("Outcome")
                                 .HasMaxLength(20)
                                 .HasColumnType("character varying(20)");
+
+                            b1.Property<DateTimeOffset?>("ResolvedAt")
+                                .HasColumnType("timestamp with time zone");
 
                             b1.Property<int?>("ResolvedOnTurn")
                                 .HasColumnType("integer");
@@ -431,6 +484,8 @@ namespace Dungeon.Infrastructure.Migrations
                                 .HasForeignKey("DungeonRunId");
                         });
 
+                    b.Navigation("Departures");
+
                     b.Navigation("Encounters");
 
                     b.Navigation("Mobs");
@@ -443,6 +498,15 @@ namespace Dungeon.Infrastructure.Migrations
                     b.HasOne("Dungeon.Domain.Entities.DungeonRun", null)
                         .WithMany("OpenedChests")
                         .HasForeignKey("DungeonRunId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Dungeon.Domain.Entities.RunObservation", b =>
+                {
+                    b.HasOne("Dungeon.Domain.Entities.DungeonRun", null)
+                        .WithMany()
+                        .HasForeignKey("RunId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });

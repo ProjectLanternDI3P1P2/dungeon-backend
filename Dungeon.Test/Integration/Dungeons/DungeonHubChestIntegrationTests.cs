@@ -1,7 +1,9 @@
 using System.Collections.Concurrent;
+using System.Text.Json;
 using Dungeon.Application.Features.DungeonRunUseCase.GetDungeonRunById;
 using Dungeon.Application.Models;
 using Dungeon.Application.Ports;
+using Dungeon.Contracts.Events.V1;
 using Dungeon.Contracts.V1;
 using Dungeon.Domain.Entities;
 using Dungeon.Domain.Enums;
@@ -115,6 +117,28 @@ public sealed class DungeonHubChestIntegrationTests : IAsyncLifetime
         replayed.Snapshot!.Turn.Should().Be(retried.Snapshot.Turn);
         rewards.Causes.Should().HaveCount(3);
         rewards.Causes.Distinct().Should().ContainSingle();
+        await using var scope = factory!.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<DungeonDbContext>();
+        var rows = await db
+            .RunObservations.Where(o => o.RunId == runId)
+            .Select(o => o.Data)
+            .ToListAsync(TestContext.Current.CancellationToken);
+        var chest = rows.Select(data => JsonSerializer.Deserialize<JsonElement>(data))
+            .Single(row => row.GetProperty("event").GetString() == "D05");
+        chest.GetProperty("opener_player_id").GetGuid().Should().Be(firstPlayer);
+        chest.GetProperty("reward_command_id").GetGuid().Should().Be(rewards.Causes.First());
+        var fact = await db.OutboxMessages.SingleAsync(
+            m => m.RoutingKey == "dungeon.chest.opened.v1",
+            TestContext.Current.CancellationToken
+        );
+        var legacy = ChestOpened.Parser.ParseFrom(
+            MessageEnvelopeMessage.Parser.ParseFrom(fact.Body).Payload
+        );
+        legacy.CommandId.Should().Be(commandId.ToString());
+        legacy.Floor.Should().Be(0);
+        legacy.FloorNumber.Should().Be(1);
+        legacy.ChestId.Should().Be(chestId.ToString());
+        legacy.OpenerHeroId.Should().Be(chest.GetProperty("hero_id").GetString());
     }
 
     [Fact]
@@ -268,10 +292,10 @@ public sealed class DungeonHubChestIntegrationTests : IAsyncLifetime
 
         public bool FailNext { get; set; }
 
-        public Task<IReadOnlyList<PotionEffect>> UseRunConsumableAsync(
+        public Task<ConsumedPotion> UseRunConsumableAsync(
             Guid heroId,
             Guid itemInstanceId,
-            string idempotencyKey,
+            ConsumableUse use,
             IReadOnlyCollection<PotionEffectKind> usefulEffects,
             CancellationToken cancellationToken
         ) => throw new NotSupportedException();
@@ -280,6 +304,7 @@ public sealed class DungeonHubChestIntegrationTests : IAsyncLifetime
             Guid heroId,
             Guid runId,
             string classCode,
+            Guid playerId,
             CancellationToken cancellationToken
         ) => Task.CompletedTask;
 
@@ -289,7 +314,7 @@ public sealed class DungeonHubChestIntegrationTests : IAsyncLifetime
             Guid chestId,
             int floor,
             string difficulty,
-            Guid? openerHeroId,
+            PartyMember? opener,
             CancellationToken cancellationToken
         )
         {

@@ -37,6 +37,7 @@ public sealed class PlayerHeroGrpcClient(
         catch (RpcException exception) when (!cancellationToken.IsCancellationRequested)
         {
             logger.LogWarning(
+                exception,
                 "Player could not give the appearance of hero {HeroId} ({StatusCode}: {Detail}).",
                 heroId,
                 exception.StatusCode,

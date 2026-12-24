@@ -204,6 +204,41 @@ the outbox worker sends the stored `Leaderboard.Contracts` Protobuf envelope to
 pending until RabbitMQ confirms routing. Retries reuse the message ID and body so
 Leaderboard can deduplicate redeliveries. The first floor is reported as 1.
 
+### Run statistics
+
+Join the start and end on both `game_session_id` and `dungeon_id` (the run ID).
+Both envelopes use the run ID as `transaction_id` and have different message IDs.
+Keep each start actor's player and hero IDs, the initial floor and the envelope's
+`occurred_at`. The start actor count fixes the original party size, even if a
+member leaves before the end. A retry of the start command keeps the original
+snapshot.
+
+The end envelope carries the time of the terminal transition, final floor and
+group outcome. Losses and abandonments list the remaining participants. For a
+win, only surviving heroes of the last fight appear. A missing starter can
+therefore be a departure or a knockout. Keep the starter's participation when
+joining an end received first, and treat conflicting terminal results for the
+same run as an inconsistency. Individual outcomes belong to the consumer's
+versioned scoring policy.
+
+Apply `TrackDungeonStatistics` before deployment. The start payload now
+includes dungeon level, generator version and ruleset version. When the
+Player request supplies a full roster, the start also includes the origin,
+matchmaking group when applicable and each hero's class, personal dungeon
+level and XP level. Join roster entries to actors by hero ID. Legacy calls
+omit that context. The first accepted start remains authoritative on retries.
+
+The [end extensions](Dungeon.Application/Statistics/dungeon_statistics_v1.proto)
+carry a coverage ID, start time, revision and one final state per original
+hero. Use `evidence` to distinguish `standing`, `ko` and `left`. A departure
+retains its persisted time even after the participant row disappears.
+`LeaveDungeonRun` returns the same time to Player on a successful retry.
+For a missing pre-migration departure, the state is `unknown` and
+`complete=false`. The optional terminal combat ID links the last accepted
+fight. Require complete evidence and zero departures before treating a sole
+survivor as the last hero standing. Completeness here covers final states
+only. It does not certify delivery of other streams.
+
 ### Combat XP and the fourth boss
 
 Player supplies the party maximum in `CreateDungeonRun.dungeon_level`.
@@ -217,7 +252,14 @@ The first accepted combat report atomically settles the encounter and writes
 one [CombatResolved](Dungeon.Contracts/Protos/combat_resolved_v1.proto) to the
 outbox. Reward consumes `dungeon.combat-resolved.v1` on the separate
 `dungeon.progression` topic exchange (`RabbitMq:ProgressionExchangeName`).
-Provision its durable queue and binding before enabling publication.
+Before enabling publication, bind independent durable queues for Reward,
+Combat and Leaderboard to the same exchange and routing key. The persisted
+`message_id` identifies the acceptance across all three deliveries.
+`encounter_id` and `resolution_seq` identify and order the encounter within
+the run. Each reported hero has an explicit `state_known` flag. When Combat
+supplies a time, `time_origin=combat` and `combat_ended_at` equals
+`occurred_at`. A legacy report uses `time_origin=acceptance` and leaves
+`combat_ended_at` unset.
 The event includes all reported heroes, including fallen ones. Progression
 checks presence at the original combat end time. The XP flow is independent
 of monster count, loot and the later outcome of the run.
@@ -225,11 +267,93 @@ of monster count, loot and the later outcome of the run.
 Defeating the fourth boss also writes `dungeon.dungeon-run-ended.v1` to the
 same outbox for `dungeon.events`. For a victory, its participants are the
 heroes still standing after that fight. Player checks who was present at
-that instant before granting personal dungeon progress. A knockout is
-revived to one HP only if the adventure continues. Both events use the
+that instant before granting personal dungeon progress. A knocked-out hero
+can explore as a ghost if the adventure continues. Both events use the
 same combat end timestamp, with acceptance time as a fallback for older
 versions of Combat. Anonymous runs lack the ownership data needed for
 progression and continue to skip these publications.
+
+### Exploration evidence
+
+Deploy the `StoreExplorationEvidence` migration and bind Leaderboard's queue to
+`dungeon.events` with `dungeon.evidence-batch.v1` before enabling the new
+producer. Started runs now include `floor_count` and `room_count`. No client
+needs a new package at deployment. The local
+[Protobuf additions](Dungeon.Application/Statistics/dungeon_statistics_v1.proto)
+supply fields absent from the pinned contracts.
+
+For parties with owners, each successful action appends observations to
+`DungeonRunObservations` in the same transaction. The per-run lock orders
+commands. The terminal transaction writes the run end and the evidence to
+the existing outbox. The journal stays separate from the graph loaded for
+every step. The closure currently reads one run's journal into memory.
+
+Each collection envelope carries an `EvidenceBatch` with `records_json` and
+the run ID. Its hero and player identify a member for indexing. Attribute
+actions using the records themselves. Deduplicate deliveries by message ID
+and records by run, event and `stream_seq`. A run may span several envelopes.
+Reconcile D14 against the complete set of records before awarding a success
+that requires the absence of an action. A missing stream or incomplete
+closure leaves the affected calculation pending.
+
+| Event | Interpretation |
+| --- | --- |
+| D03 | An applied floor change, including the gate timer. The frozen participants include ghosts. The start event supplies the initial floor. |
+| D05 | An approved chest opening names the active opener, the chest, the Reward command and the generated loot. A grant requires separate Reward confirmation. Keep the existing chest integration message out of these counts. |
+| D06 | At startup each floor records its room templates and chests. A reachability walk from the entrance uses legal neighbouring tiles and the chest interaction range. Exclude inaccessible targets from completion totals. |
+| D07 | Physical room entry, including each initial spawn and gate arrival. Ghost visits never uncover rooms. A spawn before the first step has movement sequence zero. |
+| D08 | Actual displacements grouped by hero and floor in blocks of up to 128 steps. Individual step sequences continue across floors. Contacts without displacement produce no step. Forced arrivals at a gate deadline produce no walk. |
+| D09 | The initiating hero issued the move that triggered the encounter. Join to Combat by encounter ID. The guardian role is `none`, `floor` or `final`. |
+| D10 | Physical gate arrivals of living heroes by transition, in server order. |
+| D11 | One before/after record per applied potion effect. Join to the Reward debit by run and `use_id` (the command ID). A potion may have multiple effects. `occurred_at` is the application and optional `debited_at` the original debit. Potions are currently the only source of resource changes outside combat. |
+| D13 | Per-hero activity intervals, ordered by interval sequence and clipped to individual presence. |
+| D14 | Expected accepted combat IDs and each stream's revision, record count and bounds. An explicit empty stream has count and last sequence zero. Unknown historical observations and abandoned unresolved encounters cannot certify complete coverage. |
+
+Use one-based floor numbers. Room keys such as `f2/r0` identify a room within
+one run. `f2/corridor` distinguishes a contact outside rooms from room zero.
+The existing numeric Combat field is unchanged. Current gameplay only permits
+descending. The evidence records the actual previous and next floors.
+
+### Gate order and activity time
+
+Apply the additive `RecordEncounterActivity` migration and install the
+Leaderboard reader for D10 and D13 before updating Dungeon. The existing
+exchange, route and batch format stay in use. The encounter retains the time
+when Dungeon first received confirmation from Combat, the effective end of
+the fight and the heroes knocked out. Repeated confirmations preserve the
+first timestamp. Pre-upgrade runs have no `activity_policy_version` in D06
+and omit both new streams from D14.
+
+D10 uses the order of accepted moves. It links each physical arrival to its
+D03 through `run_id` and `transition_id`. The arrival's `occurred_at` is the
+time of the step onto the gate. The one-based `floor_number` refers to the
+floor the party is leaving. Only living heroes still present for that
+transition can receive credit. Count `gate_seq=1` once per transition for
+`gate_first` when `party_size>1` at arrival. A timer can move a hero to the
+next floor without generating an arrival.
+
+D13 uses half-open UTC intervals `[started_at, ended_at)` at database
+microsecond precision. `interval_seq` starts at one per hero and run.
+`stream_seq` orders the entire stream in a run. Under `policy_version="1"`
+only the durations in state `active` contribute to `active_run_time`.
+
+| State | Reason | Bounds |
+| --- | --- | --- |
+| `active` | `exploration` | From spawn or return to exploration until the next state change |
+| `waiting` | `gate` | From entry until descent, an encounter or departure |
+| `waiting` | `combat_start` | From D09 until the first confirmation, including retries |
+| `active` | `combat` | Confirmed combat, including a living hero who was waiting at a gate |
+| `ghost` | `knocked_out` | From resolution of the knockout until leaving or the run's end |
+
+Each hero's timeline ends at personal departure or D02. Idle exploration
+counts as active. Player reserves a paused state without a pause command
+today. Explicit pause and resume boundaries must reach Dungeon before
+supporting that mechanic. Connection loss alone does not establish a pause.
+
+Check D14's overall coverage and the target stream's `complete` flag,
+count and sequence bounds before consuming the records. For example, an
+unconfirmed combat start or reversed clock invalidates D13 independently of
+D10. Never synthesize a zero from absent coverage.
 
 ## Branching flow
 

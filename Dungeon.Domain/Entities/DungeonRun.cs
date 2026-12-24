@@ -18,6 +18,9 @@ public sealed class DungeonRun
 
     private readonly List<RunMob> _mobs = [];
     private readonly List<RunParticipant> _participants = [];
+    private readonly List<RunDeparture> _departures = [];
+    public IReadOnlyList<RunDeparture> Departures => _departures;
+
     private readonly List<RunEncounter> _encounters = [];
     private List<int> _discoveredRoomIds = [];
     private List<Guid> _heroIds = [];
@@ -31,10 +34,9 @@ public sealed class DungeonRun
     public Guid GameSessionId { get; private set; }
 
     /// <summary>
-    /// The heroes of the party, owned by Player: one for a solo run, up to
-    /// <see cref="MaximumPartySize"/> in multiplayer. Locked once the run starts: no hero
-    /// joins or leaves an active run (ADR-GLOB-011). Empty for a run started without a
-    /// roster, such as the REST sandbox.
+    /// The original heroes, up to <see cref="MaximumPartySize"/> in multiplayer.
+    /// This list survives departures. Use <see cref="Participants"/> for current members.
+    /// Empty for a run started without a roster, such as the REST sandbox.
     /// </summary>
     public IReadOnlyList<Guid> HeroIds => _heroIds;
 
@@ -45,8 +47,7 @@ public sealed class DungeonRun
     public bool HasRoster => _heroIds.Count > 0;
 
     /// <summary>
-    /// Whether the player is in the locked party. Nobody joins a run after it starts, so a
-    /// player outside the party never becomes one (ADR-GLOB-011).
+    /// Whether the player is still present. Nobody joins a run after it starts.
     /// </summary>
     public bool IsParticipant(Guid playerId) =>
         HasRoster && _participants.Exists(member => member.PlayerId == playerId);
@@ -101,10 +102,13 @@ public sealed class DungeonRun
     public DateTimeOffset StartedAt { get; private set; }
 
     /// <summary>
-    /// The mobs of the current floor, dead ones included, in element order: the order they act
-    /// in. Sorted here because the database returns its rows in no particular order.
+    /// The mobs of the current floor, dead ones included, in no particular order: the database
+    /// returns its rows as it likes. <see cref="MobsInOrder"/> gives the order they act in.
     /// </summary>
-    public IReadOnlyList<RunMob> Mobs => [.. _mobs.OrderBy(mob => mob.ElementId)];
+    public IReadOnlyList<RunMob> Mobs => _mobs;
+
+    /// <summary>A sorted copy of <see cref="Mobs"/>, in element order: the order they act in.</summary>
+    public IReadOnlyList<RunMob> MobsInOrder() => [.. _mobs.OrderBy(mob => mob.ElementId)];
 
     /// <summary>The rooms of the current floor a hero of the party has set foot in.</summary>
     public IReadOnlyList<int> DiscoveredRoomIds => _discoveredRoomIds;
@@ -145,7 +149,7 @@ public sealed class DungeonRun
     }
 
     /// <summary>Where the mobs look for someone: every hero not knocked out.</summary>
-    internal IReadOnlyList<Position> LivingHeroPositions =>
+    internal IReadOnlyList<Position> LivingHeroPositions() =>
         _participants.Count == 0
             ? [new Position(HeroX, HeroY)]
             : [.. _participants.Where(member => !member.IsGhost).Select(member => member.Position)];
@@ -279,7 +283,7 @@ public sealed class DungeonRun
     )
     {
         DungeonFloor floor = GetCurrentFloor(dungeon);
-        RunParticipant? hero = playerId is { } player ? ParticipantOf(player) : LeadHero;
+        RunParticipant? hero = ActingHero(playerId);
         if (OpenEncounter is RunEncounter fight)
         {
             throw new EncounterInProgressException(Id, fight.Id);
@@ -365,6 +369,10 @@ public sealed class DungeonRun
 
         return target;
     }
+
+    /// <summary>Use the exact roster order and fallback used by the legacy solo controls.</summary>
+    public RunParticipant? ActingHero(Guid? playerId) =>
+        playerId is { } player ? ParticipantOf(player) : LeadHero;
 
     private RunParticipant ParticipantOf(Guid playerId) =>
         _participants.Find(member => member.PlayerId == playerId)
@@ -530,8 +538,11 @@ public sealed class DungeonRun
     }
 
     /// <summary>Combat opened the fight of the encounter. Idempotent.</summary>
-    public void MarkEncounterCombatStarted(Guid encounterId, Guid combatId) =>
-        RequireEncounter(encounterId).CombatStarted(combatId);
+    public void MarkEncounterCombatStarted(
+        Guid encounterId,
+        Guid combatId,
+        DateTimeOffset? startedAt = null
+    ) => RequireEncounter(encounterId).CombatStarted(combatId, startedAt);
 
     /// <summary>Combat could not be reached: the encounter waits for a retry, the party stays blocked.</summary>
     public void MarkEncounterCombatUnavailable(Guid encounterId) =>
@@ -550,7 +561,8 @@ public sealed class DungeonRun
         EncounterOutcome outcome,
         IReadOnlyCollection<HeroFinalState> heroes,
         IReadOnlyCollection<Guid> defeatedElementIds,
-        GeneratedDungeon dungeon
+        GeneratedDungeon dungeon,
+        DateTimeOffset? resolvedAt = null
     )
     {
         RunEncounter encounter = RequireEncounter(encounterId);
@@ -582,10 +594,16 @@ public sealed class DungeonRun
         {
             RunParticipant participant = _participants.Single(p => p.HeroId == hero.HeroId);
             // A hero knocked out stays out: it walks on as a ghost (ADR-GLOB-013), nobody revives.
-            participant.Keep(hero.CurrentHp, hero.CurrentMana);
+            participant.Keep(hero.IsStanding ? hero.CurrentHp : 0, hero.CurrentMana);
         }
 
-        encounter.Resolve(combatId, outcome, Turn);
+        encounter.Resolve(
+            combatId,
+            outcome,
+            Turn,
+            resolvedAt,
+            [.. heroes.Where(h => !h.IsStanding).Select(h => h.HeroId)]
+        );
         return encounter;
     }
 
@@ -664,6 +682,8 @@ public sealed class DungeonRun
         }
 
         RequireExploring();
+        foreach (var member in _participants.Where(member => member.PlayerId == playerId))
+            _departures.Add(new RunDeparture(member.HeroId, playerId, now));
         _participants.RemoveAll(member => member.PlayerId == playerId);
 
         // Nobody left standing: the ghosts that remain can neither fight nor open the gate.
@@ -707,7 +727,8 @@ public sealed class DungeonRun
         }
 
         if (
-            LivingHeroPositions.Contains(at) || _mobs.Any(mob => mob.IsActive && mob.Position == at)
+            LivingHeroPositions().Contains(at)
+            || _mobs.Any(mob => mob.IsActive && mob.Position == at)
         )
         {
             throw new InvalidSpawnException(at, "the tile is taken");
@@ -795,7 +816,7 @@ public sealed class DungeonRun
             throw new ChestNotFoundException(Id, CurrentFloor, elementId);
         }
 
-        RunParticipant? opener = playerId is { } player ? ParticipantOf(player) : LeadHero;
+        RunParticipant? opener = ActingHero(playerId);
         if (opener is { IsGhost: true })
         {
             throw new GhostCannotInteractException(Id, opener.HeroId);

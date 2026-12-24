@@ -1,6 +1,7 @@
 using Dungeon.Application.Features.DungeonRunUseCase;
 using Dungeon.Application.Models;
 using Dungeon.Application.Ports;
+using Dungeon.Application.Statistics;
 using Dungeon.Domain.Entities;
 using Dungeon.Domain.Enums;
 using Dungeon.Domain.Repositories;
@@ -26,25 +27,32 @@ public sealed class ResolveEncounterCommandHandler(
         await repository.LockAsync(request.RunId, cancellationToken);
         DungeonRun run = await repository.GetRequiredAsync(request.RunId, cancellationToken);
         DungeonRunStatus statusBefore = run.Status;
+        DateTimeOffset resolvedAt = request.EndedAt ?? clock.UtcNow;
         RunEncounter? resolved = run.ResolveEncounter(
             request.EncounterId,
             request.CombatId,
             request.Outcome,
             request.Heroes,
             request.DefeatedElementIds,
-            dungeonProvider.Get(run)
+            dungeonProvider.Get(run),
+            resolvedAt
         );
         if (resolved is null)
             return DungeonContract.Name(run.Status);
 
-        DateTimeOffset resolvedAt = request.EndedAt ?? clock.UtcNow;
         if (CombatResolvedMessage.Create(run, resolved, request, resolvedAt) is { } combat)
             repository.AddOutboxMessage(combat);
         if (
-            DungeonRunEndedMessage.WhenEnded(statusBefore, run, resolvedAt, request.Heroes) is
+            DungeonRunEndedMessage.WhenEnded(
+                statusBefore,
+                run,
+                resolvedAt,
+                request.Heroes,
+                request.CombatId
+            ) is
             { } ended
         )
-            repository.AddOutboxMessage(ended);
+            await ExplorationClosure.StoreAsync(repository, run, ended, cancellationToken);
 
         logger.Information(
             "Encounter {EncounterId} of run {RunId} resolved by combat {CombatId}: {Outcome}, {DefeatedCount} defeated mob(s), run status {RunStatus}.",

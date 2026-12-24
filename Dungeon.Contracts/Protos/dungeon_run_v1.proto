@@ -2,6 +2,8 @@ syntax = "proto3";
 
 package dungeon.v1;
 
+import "google/protobuf/timestamp.proto";
+
 option csharp_namespace = "Dungeon.Contracts.V1";
 
 // Contract owned by the Dungeon microservice. Field numbers are permanent:
@@ -57,6 +59,8 @@ message LeaveDungeonRunRequest {
 message LeaveDungeonRunResponse {
   // False when the run had already ended.
   bool left = 1;
+  // Original persisted departure, also on retry. Older runs can lack this evidence.
+  google.protobuf.Timestamp effective_at = 2;
 }
 
 message CreateDungeonRunRequest {
@@ -87,6 +91,10 @@ message CreateDungeonRunRequest {
   // Required on every call. RFC 4122 textual UUID of the session creator
   // from Player's persisted session. Must equal requested_by_player_id.
   string creator_player_id = 7;
+
+  // Frozen by Player. Older clients omit the roster context.
+  optional string origin = 8; // manual or matchmaking
+  optional string matchmaking_group_id = 9;
 }
 
 message DungeonRunParticipant {
@@ -97,6 +105,9 @@ message DungeonRunParticipant {
   // Gateway gives them. Required: only these players may join the run on the
   // Dungeon hub, and Leaderboard attributes the run to them.
   string player_id = 2;
+  optional string class_code = 3;
+  optional uint32 dungeon_level_at_start = 4;
+  optional uint32 hero_level_at_start = 5;
 }
 
 message CreateDungeonRunResponse {

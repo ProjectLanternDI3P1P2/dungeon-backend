@@ -58,7 +58,12 @@ public sealed class DungeonRunGrpcService(
                 participants,
                 requestedBy,
                 creator,
-                DungeonLevel: request.HasDungeonLevel ? request.DungeonLevel : 1
+                DungeonLevel: request.HasDungeonLevel ? request.DungeonLevel : 1,
+                Origin: request.HasOrigin ? request.Origin : null,
+                MatchmakingGroupId: request.HasMatchmakingGroupId
+                    ? ParseUuid(request.MatchmakingGroupId, "matchmaking_group_id")
+                    : null,
+                Roster: ParseRoster(request)
             ),
             context.CancellationToken
         );
@@ -109,7 +114,7 @@ public sealed class DungeonRunGrpcService(
     )
     {
         Guid runId = ParseUuid(request.RunId, "run_id");
-        bool left = await mediator.Send(
+        LeaveDungeonRunResult result = await mediator.Send(
             new LeaveDungeonRunCommand(
                 ParseUuid(request.GameSessionId, "game_session_id"),
                 runId,
@@ -117,9 +122,15 @@ public sealed class DungeonRunGrpcService(
             ),
             context.CancellationToken
         );
-        if (left)
+        if (result.Left)
             await TellThePartyAsync(runId, context.CancellationToken);
-        return new LeaveDungeonRunResponse { Left = left };
+        return new LeaveDungeonRunResponse
+        {
+            Left = result.Left,
+            EffectiveAt = result.EffectiveAt is { } time
+                ? Google.Protobuf.WellKnownTypes.Timestamp.FromDateTimeOffset(time)
+                : null,
+        };
     }
 
     /// <summary>The other players only see what the server pushes: send them the new state.</summary>
@@ -150,6 +161,44 @@ public sealed class DungeonRunGrpcService(
         }
 
         return snapshot;
+    }
+
+    private static IReadOnlyList<HeroAtStart>? ParseRoster(CreateDungeonRunRequest request)
+    {
+        if (
+            !request.HasOrigin
+            && !request.HasMatchmakingGroupId
+            && request.Participants.All(p =>
+                !p.HasClassCode && !p.HasDungeonLevelAtStart && !p.HasHeroLevelAtStart
+            )
+        )
+            return null;
+
+        if (
+            request.Origin is not ("manual" or "matchmaking")
+            || request.HasMatchmakingGroupId != (request.Origin == "matchmaking")
+        )
+            throw InvalidArgument("Invalid group or origin for the starting roster.");
+
+        if (
+            request.Participants.Any(p =>
+                p.ClassCode is not ("warrior" or "shaman" or "mage")
+                || p.DungeonLevelAtStart == 0
+                || p.HeroLevelAtStart == 0
+            )
+        )
+            throw InvalidArgument(
+                "Each participant requires a class and positive starting levels."
+            );
+
+        return request
+            .Participants.Select(p => new HeroAtStart(
+                ParseUuid(p.HeroId, "participants.hero_id"),
+                p.ClassCode,
+                p.DungeonLevelAtStart,
+                p.HeroLevelAtStart
+            ))
+            .ToArray();
     }
 
     private static Guid ParseUuid(string value, string field)

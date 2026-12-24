@@ -7,6 +7,8 @@ namespace Dungeon.Test.Presentation.Logging;
 
 public sealed class StructuredConsoleLoggingTests
 {
+    private static readonly string[] SensitiveItems = ["Bearer private-item"];
+
     [Theory]
     [InlineData(LogEventLevel.Verbose, "debug")]
     [InlineData(LogEventLevel.Debug, "debug")]
@@ -41,7 +43,7 @@ public sealed class StructuredConsoleLoggingTests
                 },
                 destructureObjects: true
             )
-            .ForContext("Items", new[] { "Bearer private-item" }, destructureObjects: true)
+            .ForContext("Items", SensitiveItems, destructureObjects: true)
             .ForContext(
                 "Metadata",
                 new Dictionary<string, string>

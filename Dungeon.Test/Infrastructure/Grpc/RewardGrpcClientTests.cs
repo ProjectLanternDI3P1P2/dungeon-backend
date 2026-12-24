@@ -1,10 +1,12 @@
 using Dungeon.Application.Ports;
+using Dungeon.Application.Statistics;
 using Dungeon.Domain.Enums;
 using Dungeon.Domain.Exceptions;
 using Dungeon.Domain.ValueObjects;
 using Dungeon.Infrastructure.Grpc.Clients;
 using Dungeon.Infrastructure.Grpc.Configuration;
 using FluentAssertions;
+using Google.Protobuf;
 using Grpc.Core;
 using Microsoft.Extensions.Options;
 using Moq;
@@ -15,13 +17,14 @@ namespace Dungeon.Test.Infrastructure.Grpc;
 public sealed class RewardGrpcClientTests
 {
     private readonly Mock<RewardInventoryService.RewardInventoryServiceClient> _inventory = new();
+    private readonly Mock<RewardLootService.RewardLootServiceClient> _loot = new();
     private readonly RewardGrpcClient _client;
     private UseRunConsumableRequest? _sent;
 
     public RewardGrpcClientTests()
     {
         _client = new RewardGrpcClient(
-            new Mock<RewardLootService.RewardLootServiceClient>().Object,
+            _loot.Object,
             _inventory.Object,
             Options.Create(new RewardGrpcClientOptions())
         );
@@ -43,29 +46,120 @@ public sealed class RewardGrpcClientTests
         Setup(Task.FromResult(reply));
 
         // Act
-        IReadOnlyList<PotionEffect> effects = await _client.UseRunConsumableAsync(
+        var use = new ConsumableUse(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
+        var debitedAt = DateTimeOffset.UnixEpoch;
+        reply.MergeFrom(
+            new UseResultFields
+            {
+                UseId = use.UseId.ToString(),
+                AppliedAt = Google.Protobuf.WellKnownTypes.Timestamp.FromDateTimeOffset(debitedAt),
+            }.ToByteArray()
+        );
+        var accepted = await _client.UseRunConsumableAsync(
             heroId,
             potionId,
-            "run:command",
+            use,
             [PotionEffectKind.RestoreHp, PotionEffectKind.RestoreMana],
             TestContext.Current.CancellationToken
         );
 
         // Assert
-        effects
-            .Should()
+        accepted.DebitedAt.Should().Be(debitedAt);
+        accepted
+            .Effects.Should()
             .Equal(
                 new PotionEffect(PotionEffectKind.RestoreHp, true, 25),
                 new PotionEffect(PotionEffectKind.RestoreMana, false, 10)
             );
         _sent!.HeroId.Should().Be(heroId.ToString());
         _sent.ItemInstanceId.Should().Be(potionId.ToString());
-        _sent.IdempotencyKey.Should().Be("run:command");
+        _sent.IdempotencyKey.Should().Be($"{use.RunId}:{use.UseId}");
+        var extra = UseFields.Parser.ParseFrom(_sent.ToByteArray());
+        extra.RunId.Should().Be(use.RunId.ToString());
+        extra.UseId.Should().Be(use.UseId.ToString());
+        extra.PlayerId.Should().Be(use.PlayerId.ToString());
         _sent
             .UsefulEffects.Should()
             .Equal(
                 ConsumableEffectCode.ConsumableEffectRestoreHp,
                 ConsumableEffectCode.ConsumableEffectRestoreMana
+            );
+    }
+
+    [Fact]
+    public async Task UseRunConsumableAsync_DifferentReceipt_CannotApplyEffects()
+    {
+        var reply = new UseRunConsumableReply();
+        reply.MergeFrom(new UseResultFields { UseId = Guid.NewGuid().ToString() }.ToByteArray());
+        Setup(Task.FromResult(reply));
+        await FluentActions.Awaiting(UseAsync).Should().ThrowAsync<PotionRefusedException>();
+    }
+
+    [Fact]
+    public async Task ChestAndRefill_UseTheBoundOwnersPlayerId()
+    {
+        var token = TestContext.Current.CancellationToken;
+        Guid runId = Guid.NewGuid();
+        Guid chestId = Guid.NewGuid();
+        var member = new PartyMember(Guid.NewGuid(), Guid.NewGuid());
+        _inventory
+            .Setup(service =>
+                service.RefillRunFlasksAsync(
+                    It.IsAny<RefillRunFlasksRequest>(),
+                    It.IsAny<CallOptions>()
+                )
+            )
+            .Returns(Call(new RefillRunFlasksReply { Refilled = true }));
+        _loot
+            .Setup(service =>
+                service.GenerateChestLootAsync(
+                    It.IsAny<GenerateChestLootRequest>(),
+                    It.IsAny<CallOptions>()
+                )
+            )
+            .Returns(
+                Call(
+                    new ChestLootReply
+                    {
+                        RewardId = Guid.NewGuid().ToString(),
+                        DungeonRunId = runId.ToString(),
+                        ChestId = chestId.ToString(),
+                        OpenerHeroId = member.HeroId.ToString(),
+                        Floor = 1,
+                    }
+                )
+            );
+
+        await _client.RefillRunFlasksAsync(member.HeroId, runId, "mage", member.PlayerId, token);
+        await _client.GenerateChestLootAsync(
+            Guid.NewGuid(),
+            runId,
+            chestId,
+            1,
+            "NORMAL",
+            member,
+            token
+        );
+
+        var refill = (RefillRunFlasksRequest)_inventory.Invocations.Single().Arguments[0]!;
+        RefillFields
+            .Parser.ParseFrom(refill.ToByteArray())
+            .PlayerId.Should()
+            .Be(member.PlayerId.ToString());
+        var open = (GenerateChestLootRequest)_loot.Invocations.Single().Arguments[0]!;
+        LootFields
+            .Parser.ParseFrom(open.ToByteArray())
+            .OpenerPlayerId.Should()
+            .Be(member.PlayerId.ToString());
+        open.OpenerHeroId.Should().Be(member.HeroId.ToString());
+
+        static AsyncUnaryCall<T> Call<T>(T result) =>
+            new(
+                Task.FromResult(result),
+                Task.FromResult(new Metadata()),
+                () => Status.DefaultSuccess,
+                () => [],
+                () => { }
             );
     }
 
@@ -109,7 +203,7 @@ public sealed class RewardGrpcClientTests
         _client.UseRunConsumableAsync(
             Guid.NewGuid(),
             Guid.NewGuid(),
-            "run:command",
+            new ConsumableUse(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid()),
             [PotionEffectKind.RestoreHp],
             TestContext.Current.CancellationToken
         );

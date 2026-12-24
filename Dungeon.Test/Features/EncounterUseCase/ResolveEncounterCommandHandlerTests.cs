@@ -60,7 +60,7 @@ public sealed class ResolveEncounterCommandHandlerTests
         );
 
         status.Should().Be("active");
-        run.Mobs.Should().HaveCount(2).And.OnlyContain(mob => !mob.IsActive);
+        run.MobsInOrder().Should().HaveCount(2).And.OnlyContain(mob => !mob.IsActive);
         run.OpenEncounter.Should().BeNull();
         run.Participants.Single().CurrentHp.Should().Be(80);
     }
@@ -123,6 +123,11 @@ public sealed class ResolveEncounterCommandHandlerTests
         var combat = CombatResolved.Parser.ParseFrom(published.Body);
         combat.MessageId.Should().Be(published.MessageId.ToString());
         combat.CombatId.Should().Be(command.CombatId.ToString());
+        combat.EncounterId.Should().Be(command.EncounterId.ToString());
+        combat.ResolutionSeq.Should().Be(1);
+        combat.TimeOrigin.Should().Be("acceptance");
+        combat.CombatEndedAt.Should().BeNull();
+        combat.Participants.Single().StateKnown.Should().BeTrue();
         combat.RunId.Should().Be(run.Id.ToString());
         combat.GameSessionId.Should().Be(run.GameSessionId.ToString());
         combat.Floor.Should().Be(1);

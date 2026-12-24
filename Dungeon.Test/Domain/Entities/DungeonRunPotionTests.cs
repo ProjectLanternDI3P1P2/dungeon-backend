@@ -38,7 +38,8 @@ public sealed class DungeonRunPotionTests
         // Arrange
         EndAFightWith(hp: 40, mana: 10);
         int turn = _run.Turn;
-        var mobs = _run.Mobs.Select(mob => (mob.Position, mob.IsActive, mob.SkipsNextTurn));
+        var mobs = _run.MobsInOrder()
+            .Select(mob => (mob.Position, mob.IsActive, mob.SkipsNextTurn));
         var before = mobs.ToArray();
 
         // Act
