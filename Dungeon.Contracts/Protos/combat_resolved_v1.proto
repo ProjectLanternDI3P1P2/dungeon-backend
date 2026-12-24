@@ -14,6 +14,17 @@ message CombatParticipant {
   // Absent from older messages, which read as standing.
   bool knocked_out = 3;
   optional bool state_known = 4;
+  optional int32 hp_end = 5;
+  optional int32 mana_end = 6;
+}
+
+// Dungeon element IDs are deterministic for a seed. Scope them by run_id.
+// The guardian of a non-final floor is also a boss, never an inferred mini-boss.
+message DefeatedMonster {
+  string element_id = 1;
+  bool is_boss = 2;
+  bool is_mini_boss = 3;
+  bool is_final_guardian = 4;
 }
 
 // dungeon.progression / dungeon.combat-resolved.v1
@@ -35,4 +46,9 @@ message CombatResolved {
   optional uint32 resolution_seq = 12; // 1-based within this run.
   optional string time_origin = 13; // combat or acceptance
   google.protobuf.Timestamp combat_ended_at = 14; // Absent for legacy reports.
+  // Authoritative defeated pack on victory. Empty for legacy deliveries and losses.
+  repeated DefeatedMonster defeated_monsters = 15;
+  google.protobuf.Timestamp combat_started_at = 16;
+  // Absence means legacy provenance. Simulated victories are ineligible for real grants.
+  optional bool is_simulated = 17;
 }

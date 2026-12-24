@@ -15,7 +15,7 @@ option csharp_namespace = "Dungeon.Contracts.V1";
 service DungeonRunService {
   // Generates the dungeon of a game session and starts its run, the party at the
   // foot of the ladder on the first floor. A party is one hero (solo) to four
-  // heroes (multiplayer), locked for the whole run.
+  // heroes (multiplayer). The initial party remains recorded after individual departures.
   //
   // Idempotent (ADR-0025): a game session has one run. Retrying the call, with the
   // same command_id or another one, returns the run already started for the
@@ -72,7 +72,7 @@ message CreateDungeonRunRequest {
   string game_session_id = 2;
 
   // The heroes entering the dungeon: 1 (solo) to 4 (multiplayer), each listed
-  // once. Locked once the run starts: no hero joins or leaves an active run, and
+  // once. No hero joins an active run after it starts, and
   // a hero takes part in one active run at a time.
   repeated DungeonRunParticipant participants = 3;
 

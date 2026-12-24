@@ -146,6 +146,17 @@ A legacy message lacking that flag cannot certify survival. A report with
 `combat_ended_at` and `occurred_at`. The fallback is `time_origin=acceptance`
 with `combat_ended_at` omitted.
 
+New Combat callers send the immutable `started_at` and the optional
+`is_simulated` provenance on every report. Dungeon forwards these as
+`combat_started_at` and `is_simulated`, plus `hp_end` and `mana_end` per
+reported hero. Absence of the simulation flag means unknown provenance.
+Only victories include the defeated pack in `defeated_monsters`. Use the pair
+(`run_id`, `element_id`) to identify a map monster because replaying a seed
+generates the same element IDs. Bosses guard both intermediate and final
+floors. The generator does not request any mini-boss. An empty list on a
+legacy victory cannot certify an empty encounter. A simulated fight must
+not trigger a real reward.
+
 ## Confirmed chest openings
 
 `dungeon.chest.opened.v1` retains its existing integration envelope and
