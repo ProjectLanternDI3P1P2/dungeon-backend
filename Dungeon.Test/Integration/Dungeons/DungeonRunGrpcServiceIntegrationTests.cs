@@ -39,6 +39,9 @@ public sealed class DungeonRunGrpcServiceIntegrationTests : IAsyncLifetime
     private DungeonWebApplicationFactory? factory;
     private GrpcChannel? channel;
     private DungeonRunService.DungeonRunServiceClient? client;
+    private RunInventoryRecorder Inventory =>
+        (RunInventoryRecorder)
+            factory!.Services.GetRequiredService<Reward.Contracts.V1.RewardInventoryService.RewardInventoryServiceClient>();
 
     public async ValueTask InitializeAsync()
     {
@@ -278,7 +281,11 @@ public sealed class DungeonRunGrpcServiceIntegrationTests : IAsyncLifetime
                 envelope.OccurredAt.Should().Be(report.EndedAt);
                 envelope.DungeonRunEnded.Outcome.Should().Be(RunOutcome.Won);
                 envelope.DungeonRunEnded.FinalFloorNumber.Should().Be(4);
-                var proof = EndedFields.Parser.ParseFrom(envelope.DungeonRunEnded.ToByteArray());
+                Inventory
+                    .Closures.Should()
+                    .HaveCount(2)
+                    .And.OnlyContain(c => c.EndedAt == report.EndedAt);
+                var proof = envelope.DungeonRunEnded;
                 proof.TerminalCombatId.Should().Be(report.CombatId);
                 proof.Complete.Should().BeTrue();
                 proof.Evidence.Should().HaveCount(2);
@@ -414,6 +421,7 @@ public sealed class DungeonRunGrpcServiceIntegrationTests : IAsyncLifetime
         envelope.DungeonRunStarted.DungeonId.Should().Be(run.Id.ToString());
         envelope.DungeonRunStarted.GameSessionId.Should().Be(sessionId.ToString());
         envelope.DungeonRunStarted.InitialFloorNumber.Should().Be(1);
+        Inventory.Openings.Should().HaveCount(request.Participants.Count);
         envelope
             .DungeonRunStarted.Participants.Select(actor => (actor.HeroId, actor.PlayerId))
             .Should()
@@ -699,12 +707,16 @@ public sealed class DungeonRunGrpcServiceIntegrationTests : IAsyncLifetime
         wire.EventType.Should().Be("dungeon.evidence-batch");
         wire.MessageId.Should().Be(evidenceMessage.MessageId.ToString());
         wire.CausationId.Should().Be(events.Single(e => e.DungeonRunEnded is not null).MessageId);
-        var batch = ExplorationEnvelope.Parser.ParseFrom(evidenceMessage.Body).EvidenceBatch;
+        var batch = wire.TypedEvidence;
         batch.RunId.Should().Be(created.RunId);
         start
             .Participants.Should()
             .Contain(p => p.HeroId == batch.HeroId && p.PlayerId == batch.PlayerId);
-        var records = JsonSerializer.Deserialize<JsonElement[]>(batch.RecordsJson)!;
+        var records = batch
+            .Records.Select(row =>
+                JsonSerializer.Deserialize<JsonElement>(CollectionRecords.WriteEvidence(row))
+            )
+            .ToArray();
         records.Should().OnlyContain(r => r.GetProperty("run_id").GetString() == created.RunId);
         var layouts = records.Where(r => r.GetProperty("event").GetString() == "D06").ToArray();
         layouts.Select(r => r.GetProperty("floor_number").GetInt32()).Should().Equal(1, 2, 3, 4);
@@ -762,12 +774,12 @@ public sealed class DungeonRunGrpcServiceIntegrationTests : IAsyncLifetime
             .DungeonRunStarted.Participants.Select(p => (p.HeroId, p.PlayerId))
             .Should()
             .BeEquivalentTo(start.Participants.Select(p => (p.HeroId, p.PlayerId)));
-        var frozen = StartedFields.Parser.ParseFrom(opened.DungeonRunStarted.ToByteArray());
+        var frozen = opened.DungeonRunStarted;
         frozen.DungeonLevel.Should().Be(3);
         frozen.FloorCount.Should().Be(4);
         frozen.RoomCount.Should().Be((uint)run.RoomCount);
         frozen.GeneratorVersion.Should().Be((uint)run.GeneratorVersion);
-        frozen.RulesetVersion.Should().Be("1");
+        frozen.RulesetVersion.Should().StartWith("2-").And.HaveLength(66);
         frozen.Origin.Should().Be("matchmaking");
         frozen.MatchmakingGroupId.Should().Be(start.MatchmakingGroupId);
         frozen.Roster.Should().HaveCount(3);
@@ -777,7 +789,27 @@ public sealed class DungeonRunGrpcServiceIntegrationTests : IAsyncLifetime
                 p.DungeonLevelAtStart == 3 && p.HeroLevelAtStart == 5 && p.ClassCode == "mage"
             );
         var closed = events.Single(e => e.DungeonRunEnded is not null);
-        var proof = EndedFields.Parser.ParseFrom(closed.DungeonRunEnded.ToByteArray());
+        Inventory.Openings.Should().HaveCount(3);
+        Inventory.Closures.Should().HaveCount(3);
+        foreach (var member in start.Participants)
+        {
+            var opening = Inventory.Openings.Single(o => o.HeroId == member.HeroId);
+            opening.PlayerId.Should().Be(member.PlayerId);
+            opening.RunId.Should().Be(created.RunId);
+            opening.ClassCode.Should().Be("mage");
+            opening.StartedAt.Should().Be(opened.OccurredAt);
+            var closing = Inventory.Closures.Single(c => c.HeroId == member.HeroId);
+            closing.PlayerId.Should().Be(member.PlayerId);
+            closing.RunId.Should().Be(created.RunId);
+            closing
+                .EndedAt.Should()
+                .Be(
+                    member.PlayerId == leave.PlayerId
+                        ? firstDeparture.EffectiveAt
+                        : closed.OccurredAt
+                );
+        }
+        var proof = closed.DungeonRunEnded;
         proof.CompletionRevision.Should().Be(1);
         Guid.Parse(proof.CoverageId).Should().NotBeEmpty();
         proof.HasTerminalCombatId.Should().BeFalse();
@@ -847,6 +879,43 @@ public sealed class DungeonRunGrpcServiceIntegrationTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task LastDeparture_WhenRewardIsUnavailable_PersistsAnAbandonmentAndBothDurableBoundaries()
+    {
+        Inventory.Unavailable = true;
+        var token = TestContext.Current.CancellationToken;
+        var start = Request(Guid.NewGuid(), Guid.NewGuid());
+        var run = await Client.CreateDungeonRunAsync(start, cancellationToken: token);
+        var leave = new LeaveDungeonRunRequest
+        {
+            GameSessionId = start.GameSessionId,
+            RunId = run.RunId,
+            PlayerId = start.Participants[0].PlayerId,
+        };
+        var left = await Client.LeaveDungeonRunAsync(leave, cancellationToken: token);
+        await Client.LeaveDungeonRunAsync(leave, cancellationToken: token);
+        Inventory.Openings.Should().ContainSingle();
+        Inventory.Closures.Should().ContainSingle().Which.EndedAt.Should().Be(left.EffectiveAt);
+        await using var scope = factory!.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<DungeonDbContext>();
+        var messages = (await db.OutboxMessages.ToListAsync(token))
+            .Select(m => GameEventEnvelope.Parser.ParseFrom(m.Body))
+            .ToList();
+        messages.Should().HaveCount(3);
+        var terminal = messages.Single(m => m.DungeonRunEnded is not null);
+        GameEventContract.Validate(terminal).Should().BeEmpty();
+        terminal.DungeonRunEnded.Outcome.Should().Be(RunOutcome.Abandoned);
+        terminal.DungeonRunEnded.Evidence.Single().FinalState.Should().Be("left");
+        terminal.DungeonRunEnded.Evidence.Single().PresenceUntil.Should().Be(left.EffectiveAt);
+        var summary = messages
+            .Single(m => m.TypedEvidence is not null)
+            .TypedEvidence.Records.Single(r => r.D14 is not null)
+            .D14;
+        summary.TerminalMessageId.Should().Be(terminal.MessageId);
+        summary.CoverageId.Should().Be(terminal.DungeonRunEnded.CoverageId);
+        summary.Complete.Should().BeTrue();
+    }
+
+    [Fact]
     public async Task CreateDungeonRun_PartialRoster_IsRejectedBeforePersistence()
     {
         var token = TestContext.Current.CancellationToken;
@@ -863,6 +932,7 @@ public sealed class DungeonRunGrpcServiceIntegrationTests : IAsyncLifetime
         await using var scope = factory!.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<DungeonDbContext>();
         (await db.OutboxMessages.AnyAsync(token)).Should().BeFalse();
+        Inventory.Openings.Should().BeEmpty();
     }
 
     [Fact]

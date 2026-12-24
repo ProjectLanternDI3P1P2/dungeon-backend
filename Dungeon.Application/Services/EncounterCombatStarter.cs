@@ -73,9 +73,19 @@ public sealed class EncounterCombatStarter(
 
         try
         {
-            Guid combatId = await combatGateway.CreateCombatAsync(request, cancellationToken);
+            CombatOpening opened = await combatGateway.CreateCombatAsync(
+                request,
+                cancellationToken
+            );
+            Guid combatId = opened.CombatId;
             await sender.Send(
-                new MarkEncounterCombatStartedCommand(run.Id, encounter.Id, combatId),
+                new MarkEncounterCombatStartedCommand(
+                    run.Id,
+                    encounter.Id,
+                    combatId,
+                    opened.StartedAt,
+                    opened.IsSimulated
+                ),
                 cancellationToken
             );
             logger.Information(

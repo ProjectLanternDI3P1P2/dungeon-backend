@@ -21,6 +21,9 @@ public sealed class DungeonRun
     private readonly List<RunDeparture> _departures = [];
     public IReadOnlyList<RunDeparture> Departures => _departures;
 
+    /// <summary>Counts applied effects independently of the D11 journal. Null on legacy runs.</summary>
+    public int? ExpectedExplorationEffects { get; private set; }
+
     private readonly List<RunEncounter> _encounters = [];
     private List<int> _discoveredRoomIds = [];
     private List<Guid> _heroIds = [];
@@ -203,6 +206,7 @@ public sealed class DungeonRun
             DungeonLevel = dungeonLevel,
             Seed = dungeon.Seed,
             GeneratorVersion = dungeon.GeneratorVersion,
+            ExpectedExplorationEffects = 0,
             RoomCount = dungeon.Settings.RoomCount,
             FloorCount = dungeon.Settings.FloorCount,
             Status = DungeonRunStatus.Active,
@@ -335,7 +339,16 @@ public sealed class DungeonRun
                     mob.IsActive && mob.Position.DistanceTo(from) <= combat.EngageRadius
                 ),
             ];
-            StartEncounter(EncounterTrigger.Boss, escort, boss.Id, floor, combat, Turn + 1, from);
+            StartEncounter(
+                EncounterTrigger.Boss,
+                escort,
+                boss.Id,
+                floor,
+                combat,
+                Turn + 1,
+                from,
+                hero?.HeroId
+            );
             Turn++;
             return from;
         }
@@ -357,7 +370,16 @@ public sealed class DungeonRun
                     && mob.Position.DistanceTo(from) <= combat.EngageRadius
                 ),
             ];
-            StartEncounter(EncounterTrigger.Collision, pack, null, floor, combat, Turn + 1, from);
+            StartEncounter(
+                EncounterTrigger.Collision,
+                pack,
+                null,
+                floor,
+                combat,
+                Turn + 1,
+                from,
+                hero?.HeroId
+            );
             Turn++;
             return from;
         }
@@ -492,6 +514,7 @@ public sealed class DungeonRun
         foreach (PotionEffect effect in effects)
         {
             hero.Drink(effect, maximums);
+            ExpectedExplorationEffects++;
         }
     }
 
@@ -507,7 +530,8 @@ public sealed class DungeonRun
         DungeonFloor floor,
         EncounterRules rules,
         int turn,
-        Position origin
+        Position origin,
+        Guid? contactHeroId = null
     )
     {
         Position hero = origin;
@@ -525,6 +549,14 @@ public sealed class DungeonRun
             mob.Engage();
         }
 
+        // A mob can engage a different hero from the one issuing the command. Do
+        // not arbitrarily choose between two occupants of the same origin tile.
+        if (contactHeroId is null)
+        {
+            var occupants = _participants.Where(p => !p.IsGhost && p.Position == origin).ToArray();
+            if (occupants.Length == 1)
+                contactHeroId = occupants[0].HeroId;
+        }
         _encounters.Add(
             RunEncounter.Start(
                 trigger,
@@ -532,7 +564,8 @@ public sealed class DungeonRun
                 floor.GetRoomId(hero),
                 [.. pack.Select(mob => mob.ElementId)],
                 bossElementId,
-                turn
+                turn,
+                contactHeroId
             )
         );
     }
@@ -541,8 +574,10 @@ public sealed class DungeonRun
     public void MarkEncounterCombatStarted(
         Guid encounterId,
         Guid combatId,
-        DateTimeOffset? startedAt = null
-    ) => RequireEncounter(encounterId).CombatStarted(combatId, startedAt);
+        DateTimeOffset? startedAt = null,
+        bool verified = false,
+        bool? simulated = null
+    ) => RequireEncounter(encounterId).CombatStarted(combatId, startedAt, verified, simulated);
 
     /// <summary>Combat could not be reached: the encounter waits for a retry, the party stays blocked.</summary>
     public void MarkEncounterCombatUnavailable(Guid encounterId) =>
@@ -562,7 +597,9 @@ public sealed class DungeonRun
         IReadOnlyCollection<HeroFinalState> heroes,
         IReadOnlyCollection<Guid> defeatedElementIds,
         GeneratedDungeon dungeon,
-        DateTimeOffset? resolvedAt = null
+        DateTimeOffset? resolvedAt = null,
+        DateTimeOffset? startedAt = null,
+        bool? simulated = null
     )
     {
         RunEncounter encounter = RequireEncounter(encounterId);
@@ -577,6 +614,25 @@ public sealed class DungeonRun
 
         if (encounter.Status == EncounterStatus.Resolved)
             return null;
+
+        if (startedAt.HasValue || simulated.HasValue)
+        {
+            var living = _participants.Where(p => !p.IsGhost).Select(p => p.HeroId).ToHashSet();
+            var pack = encounter.MobElementIds.ToHashSet();
+            if (encounter.BossElementId is { } boss)
+                pack.Add(boss);
+            if (
+                living.Count != heroes.Count
+                || !living.SetEquals(heroes.Select(h => h.HeroId))
+                || !pack.IsSupersetOf(defeatedElementIds)
+                || (outcome == EncounterOutcome.Won && !pack.SetEquals(defeatedElementIds))
+            )
+                throw new EncounterNotFoundException(
+                    Id,
+                    encounterId,
+                    "combatants or defeated elements do not match the encounter"
+                );
+        }
 
         if (heroes.Any(hero => !_participants.Exists(member => member.HeroId == hero.HeroId)))
         {
@@ -602,7 +658,9 @@ public sealed class DungeonRun
             outcome,
             Turn,
             resolvedAt,
-            [.. heroes.Where(h => !h.IsStanding).Select(h => h.HeroId)]
+            [.. heroes.Where(h => !h.IsStanding).Select(h => h.HeroId)],
+            startedAt,
+            simulated
         );
         return encounter;
     }
@@ -686,8 +744,12 @@ public sealed class DungeonRun
             _departures.Add(new RunDeparture(member.HeroId, playerId, now));
         _participants.RemoveAll(member => member.PlayerId == playerId);
 
-        // Nobody left standing: the ghosts that remain can neither fight nor open the gate.
-        if (_participants.TrueForAll(member => member.IsGhost))
+        if (_participants.Count == 0)
+        {
+            Status = DungeonRunStatus.Abandoned;
+        }
+        // Ghosts remaining after the last living hero leaves can neither fight nor open the gate.
+        else if (_participants.TrueForAll(member => member.IsGhost))
         {
             Status = DungeonRunStatus.Lost;
         }

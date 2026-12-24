@@ -1,12 +1,15 @@
 using Dungeon.Application.Abstractions;
+using Dungeon.Infrastructure.Grpc.Clients;
 using Dungeon.Infrastructure.Persistence;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 
 namespace Dungeon.Infrastructure.PipelineBehavior;
 
-public sealed class CommandTransactionBehavior<TRequest, TResponse>(DungeonDbContext dbContext)
-    : IPipelineBehavior<TRequest, TResponse>
+public sealed class CommandTransactionBehavior<TRequest, TResponse>(
+    DungeonDbContext dbContext,
+    RunInventoryNotifier? inventory = null
+) : IPipelineBehavior<TRequest, TResponse>
     where TRequest : notnull
 {
     public async Task<TResponse> Handle(
@@ -22,23 +25,30 @@ public sealed class CommandTransactionBehavior<TRequest, TResponse>(DungeonDbCon
             return await next(cancellationToken);
         }
 
-        if (!dbContext.Database.IsRelational())
+        TResponse response;
+        IReadOnlyList<RunInventoryNotifier.Boundary> boundaries;
+        await using (
+            var transaction = dbContext.Database.IsRelational()
+                ? await dbContext.Database.BeginTransactionAsync(cancellationToken)
+                : null
+        )
         {
-            TResponse response = await next(cancellationToken);
+            response = await next(cancellationToken);
+            boundaries = inventory is null ? [] : RunInventoryNotifier.Capture(dbContext, request);
             await dbContext.SaveChangesAsync(cancellationToken);
-            return response;
+            if (transaction is not null)
+            {
+                await transaction.CommitAsync(cancellationToken);
+                // A row this command did not write may have changed while it waited for a lock.
+                dbContext.ChangeTracker.Clear();
+            }
         }
 
-        await using var transaction = await dbContext.Database.BeginTransactionAsync(
-            cancellationToken
-        );
-        TResponse transactionalResponse = await next(cancellationToken);
-        await dbContext.SaveChangesAsync(cancellationToken);
-        await transaction.CommitAsync(cancellationToken);
-        // A row this command did not write may have changed while it waited for a lock, such as
-        // the health of a hero who drank. What is read next must come from the database.
-        dbContext.ChangeTracker.Clear();
-        return transactionalResponse;
+        if (inventory is not null && boundaries.Count > 0)
+            await Task.WhenAll(
+                boundaries.Select(change => inventory.SendAsync(change, cancellationToken))
+            );
+        return response;
     }
 
     private static bool IsCommand(TRequest request) =>

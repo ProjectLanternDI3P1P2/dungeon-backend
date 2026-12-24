@@ -18,6 +18,12 @@ public sealed class MarkEncounterCombatStartedCommandHandler(
     {
         await repository.LockAsync(request.RunId, cancellationToken);
         DungeonRun run = await repository.GetRequiredAsync(request.RunId, cancellationToken);
-        run.MarkEncounterCombatStarted(request.EncounterId, request.CombatId, clock.UtcNow);
+        run.MarkEncounterCombatStarted(
+            request.EncounterId,
+            request.CombatId,
+            request.StartedAt ?? clock.UtcNow,
+            request.StartedAt.HasValue,
+            request.IsSimulated
+        );
     }
 }

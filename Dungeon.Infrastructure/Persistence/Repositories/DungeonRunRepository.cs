@@ -161,15 +161,12 @@ public sealed class DungeonRunRepository(DungeonDbContext dbContext) : IDungeonR
 
     public void Record(RunObservation observation) => dbContext.RunObservations.Add(observation);
 
-    public async Task<IReadOnlyList<string>> ReadObservationsAsync(
-        Guid runId,
-        CancellationToken cancellationToken
-    ) =>
-        await dbContext
+    public IAsyncEnumerable<string> ReadObservationsAsync(Guid runId) =>
+        dbContext
             .RunObservations.Where(row => row.RunId == runId)
             .OrderBy(row => row.Id)
             .Select(row => row.Data)
-            .ToListAsync(cancellationToken);
+            .AsAsyncEnumerable();
 
     public void AddOutboxMessage(OutboxMessage message) => dbContext.OutboxMessages.Add(message);
 

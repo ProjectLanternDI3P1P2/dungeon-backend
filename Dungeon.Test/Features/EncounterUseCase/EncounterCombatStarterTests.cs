@@ -48,7 +48,7 @@ public sealed class EncounterCombatStarterTests
                 )
             )
             .Callback<CombatEncounterRequest, CancellationToken>((request, _) => sent = request)
-            .ReturnsAsync(combatId);
+            .ReturnsAsync(new CombatOpening(combatId));
 
         bool started = await _starter.StartPendingAsync(
             run.Id,
@@ -84,7 +84,7 @@ public sealed class EncounterCombatStarterTests
                 )
             )
             .Callback<CombatEncounterRequest, CancellationToken>((request, _) => sent = request)
-            .ReturnsAsync(Guid.NewGuid());
+            .ReturnsAsync(new CombatOpening(Guid.NewGuid()));
 
         await _starter.StartPendingAsync(run.Id, TestContext.Current.CancellationToken);
 
@@ -107,7 +107,7 @@ public sealed class EncounterCombatStarterTests
                 )
             )
             .Callback<CombatEncounterRequest, CancellationToken>((request, _) => sent = request)
-            .ReturnsAsync(Guid.NewGuid());
+            .ReturnsAsync(new CombatOpening(Guid.NewGuid()));
 
         await _starter.StartPendingAsync(run.Id, TestContext.Current.CancellationToken);
 
@@ -136,7 +136,7 @@ public sealed class EncounterCombatStarterTests
                 )
             )
             .Callback<CombatEncounterRequest, CancellationToken>((request, _) => sent = request)
-            .ReturnsAsync(Guid.NewGuid());
+            .ReturnsAsync(new CombatOpening(Guid.NewGuid()));
 
         await _starter.StartPendingAsync(run.Id, TestContext.Current.CancellationToken);
 
@@ -233,7 +233,7 @@ public sealed class EncounterCombatStarterTests
                 )
             )
             .Callback<CombatEncounterRequest, CancellationToken>((request, _) => sent = request)
-            .ReturnsAsync(Guid.NewGuid());
+            .ReturnsAsync(new CombatOpening(Guid.NewGuid()));
 
         await _starter.StartPendingAsync(run.Id, TestContext.Current.CancellationToken);
 

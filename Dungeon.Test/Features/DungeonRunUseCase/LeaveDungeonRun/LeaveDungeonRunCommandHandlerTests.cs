@@ -30,6 +30,9 @@ public sealed class LeaveDungeonRunCommandHandlerTests
         var clock = new Mock<IClock>();
         clock.SetupSequence(c => c.UtcNow).Returns(departedAt).Returns(departedAt.AddSeconds(1));
         var repository = new Mock<IDungeonRunRepository>();
+        repository
+            .Setup(r => r.ReadObservationsAsync(run.Id))
+            .Returns(AsyncEnumerable.Empty<string>());
         repository.Setup(r => r.GetByIdAsync(run.Id, token)).ReturnsAsync(run);
         List<OutboxMessage> messages = [];
         repository

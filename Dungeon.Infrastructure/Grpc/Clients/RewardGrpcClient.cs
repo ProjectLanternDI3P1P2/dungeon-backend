@@ -1,11 +1,9 @@
 using Dungeon.Application.Models;
 using Dungeon.Application.Ports;
-using Dungeon.Application.Statistics;
 using Dungeon.Domain.Enums;
 using Dungeon.Domain.Exceptions;
 using Dungeon.Domain.ValueObjects;
 using Dungeon.Infrastructure.Grpc.Configuration;
-using Google.Protobuf;
 using Grpc.Core;
 using Microsoft.Extensions.Options;
 using Reward.Contracts.V1;
@@ -43,9 +41,7 @@ public sealed class RewardGrpcClient(
                 OpenerHeroId = opener?.HeroId.ToString() ?? string.Empty,
             };
             if (opener is { } member)
-                request.MergeFrom(
-                    new LootFields { OpenerPlayerId = member.PlayerId.ToString("D") }.ToByteArray()
-                );
+                request.OpenerPlayerId = member.PlayerId.ToString("D");
             reply = await client.GenerateChestLootAsync(
                 request,
                 new CallOptions(
@@ -99,8 +95,8 @@ public sealed class RewardGrpcClient(
                 HeroId = heroId.ToString(),
                 RunId = runId.ToString(),
                 ClassCode = classCode,
+                PlayerId = playerId.ToString("D"),
             };
-            request.MergeFrom(new RefillFields { PlayerId = playerId.ToString("D") }.ToByteArray());
             await inventoryClient.RefillRunFlasksAsync(
                 request,
                 new CallOptions(
@@ -129,15 +125,10 @@ public sealed class RewardGrpcClient(
             HeroId = heroId.ToString(),
             ItemInstanceId = itemInstanceId.ToString(),
             IdempotencyKey = use.IdempotencyKey,
+            RunId = use.RunId.ToString("D"),
+            UseId = use.UseId.ToString("D"),
+            PlayerId = use.PlayerId.ToString("D"),
         };
-        request.MergeFrom(
-            new UseFields
-            {
-                RunId = use.RunId.ToString("D"),
-                UseId = use.UseId.ToString("D"),
-                PlayerId = use.PlayerId.ToString("D"),
-            }.ToByteArray()
-        );
         request.UsefulEffects.AddRange(
             usefulEffects.Select(kind =>
                 kind == PotionEffectKind.RestoreHp
@@ -173,8 +164,10 @@ public sealed class RewardGrpcClient(
         }
 
         // Older Reward versions do not echo the use ID. Never apply another command's debit.
-        var receipt = UseResultFields.Parser.ParseFrom(reply.ToByteArray());
-        if (receipt.HasUseId && receipt.UseId != use.UseId.ToString("D"))
+        if (
+            (reply.UseId.Length != 0 && reply.UseId != request.UseId)
+            || (reply.ItemInstanceId.Length != 0 && reply.ItemInstanceId != request.ItemInstanceId)
+        )
             throw new PotionRefusedException("Rewards returned a different consumable use.");
         return new ConsumedPotion(
             [
@@ -189,7 +182,7 @@ public sealed class RewardGrpcClient(
                     PotionEffectKind.RestoreMana
                 ),
             ],
-            receipt.AppliedAt?.ToDateTimeOffset()
+            reply.AppliedAt?.ToDateTimeOffset()
         );
     }
 

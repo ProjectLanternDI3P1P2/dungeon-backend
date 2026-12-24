@@ -51,9 +51,31 @@ public static class CombatResolvedMessage
                     PlayerId = owners[hero.HeroId]!.Value.ToString("D"),
                     KnockedOut = !hero.IsStanding,
                     StateKnown = true,
+                    HpEnd = hero.IsStanding ? hero.CurrentHp : 0,
+                    ManaEnd = Math.Max(0, hero.CurrentMana),
                 }),
             },
         };
+
+        if (encounter.CombatStartVerified is true && encounter.CombatStartedAt is { } start)
+            result.CombatStartedAt = Timestamp.FromDateTimeOffset(start);
+        if (encounter.IsSimulated is { } simulated)
+            result.IsSimulated = simulated;
+        if (result.Won)
+        {
+            // Only a victory settles the entire frozen pack. Map IDs repeat on a seed replay.
+            foreach (var id in encounter.MobElementIds)
+                result.DefeatedMonsters.Add(new DefeatedMonster { ElementId = id.ToString("D") });
+            if (encounter.BossElementId is { } boss)
+                result.DefeatedMonsters.Add(
+                    new DefeatedMonster
+                    {
+                        ElementId = boss.ToString("D"),
+                        IsBoss = true,
+                        IsFinalGuardian = encounter.Floor + 1 == run.FloorCount,
+                    }
+                );
+        }
 
         return new OutboxMessage
         {

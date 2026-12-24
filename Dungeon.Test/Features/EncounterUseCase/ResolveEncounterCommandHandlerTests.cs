@@ -32,6 +32,9 @@ public sealed class ResolveEncounterCommandHandlerTests
 
     public ResolveEncounterCommandHandlerTests()
     {
+        _repository
+            .Setup(r => r.ReadObservationsAsync(It.IsAny<Guid>()))
+            .Returns(AsyncEnumerable.Empty<string>());
         _provider
             .Setup(provider =>
                 provider.Get(It.IsAny<Seed>(), It.IsAny<DungeonSettings>(), It.IsAny<int>())
@@ -63,6 +66,63 @@ public sealed class ResolveEncounterCommandHandlerTests
         run.MobsInOrder().Should().HaveCount(2).And.OnlyContain(mob => !mob.IsActive);
         run.OpenEncounter.Should().BeNull();
         run.Participants.Single().CurrentHp.Should().Be(80);
+    }
+
+    [Fact]
+    public async Task VerifiedReport_RecordsTheFrozenPackAndFinalResourcesOnce()
+    {
+        var run = RunInContact(new Dictionary<Guid, Guid> { [HeroId] = PlayerId });
+        var encounter = run.OpenEncounter!;
+        var report = Command(run, encounter, Guid.NewGuid(), EncounterOutcome.Won) with
+        {
+            StartedAt = run.StartedAt.AddSeconds(5),
+            EndedAt = run.StartedAt.AddSeconds(8),
+            IsSimulated = true,
+        };
+        var token = TestContext.Current.CancellationToken;
+        await _handler.Handle(report, token);
+        await _handler.Handle(report, token);
+        var result = CombatResolved.Parser.ParseFrom(_published.Single().Body);
+        result.CombatStartedAt.ToDateTimeOffset().Should().Be(report.StartedAt!.Value);
+        result.IsSimulated.Should().BeTrue();
+        result
+            .DefeatedMonsters.Select(m => Guid.Parse(m.ElementId))
+            .Should()
+            .BeEquivalentTo(encounter.MobElementIds);
+        result
+            .DefeatedMonsters.Should()
+            .OnlyContain(m => !m.IsBoss && !m.IsMiniBoss && !m.IsFinalGuardian);
+        result.Participants.Single().HpEnd.Should().Be(80);
+        result.Participants.Single().ManaEnd.Should().Be(10);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task VerifiedReport_WithMissingHeroOrUnknownElement_LeavesTheEncounterOpen(
+        bool missingHero
+    )
+    {
+        var run = RunInContact(new Dictionary<Guid, Guid> { [HeroId] = PlayerId });
+        var encounter = run.OpenEncounter!;
+        var report = Command(run, encounter, Guid.NewGuid(), EncounterOutcome.Won) with
+        {
+            IsSimulated = false,
+        };
+        report = missingHero
+            ? report with
+            {
+                Heroes = [],
+            }
+            : report with
+            {
+                DefeatedElementIds = [Guid.NewGuid()],
+            };
+        Func<Task> act = () => _handler.Handle(report, TestContext.Current.CancellationToken);
+        await act.Should().ThrowAsync<EncounterNotFoundException>();
+        run.OpenEncounter.Should().BeSameAs(encounter);
+        run.MobsInOrder().Should().OnlyContain(m => m.IsActive);
+        _published.Should().BeEmpty();
     }
 
     [Fact]

@@ -35,7 +35,9 @@ public sealed class ResolveEncounterCommandHandler(
             request.Heroes,
             request.DefeatedElementIds,
             dungeonProvider.Get(run),
-            resolvedAt
+            resolvedAt,
+            request.StartedAt,
+            request.IsSimulated
         );
         if (resolved is null)
             return DungeonContract.Name(run.Status);

@@ -10,9 +10,6 @@
     <PackageReference Include="Google.Protobuf" Version="3.37.0" />
     <PackageReference Include="Grpc.Net.Client" Version="2.85.0" />
     <PackageReference Include="Grpc.Net.ClientFactory" Version="2.85.0" />
-    <PackageReference Include="Grpc.Tools" Version="2.86.0">
-      <PrivateAssets>all</PrivateAssets>
-    </PackageReference>
     <PackageReference Include="Microsoft.EntityFrameworkCore" Version="10.0.16" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.16">
       <PrivateAssets>all</PrivateAssets>
@@ -32,8 +29,7 @@
     <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="10.0.4" />
     <PackageReference Include="Scrutor" Version="7.0.0" />
     <PackageReference Include="RabbitMQ.Client" Version="7.3.1" />
-    <!-- Mirror Combat.Contracts/Protos until the multiplayer contract is published. -->
-    <Protobuf Include="Grpc/Protos/combat_combat_v1.proto" GrpcServices="Client" />
+    <PackageReference Include="Combat.Contracts" Version="[6.1.0-e.1]" />
     <!-- Aliased: its root namespace Player would hide the Player entity. Compile assets stay
          here, so referencing projects keep the entity; the assembly still ships at runtime. -->
     <PackageReference
@@ -42,7 +38,7 @@
       Aliases="PlayerContracts"
       PrivateAssets="compile"
     />
-    <PackageReference Include="Reward.Contracts" Version="11.0.0" />
+    <PackageReference Include="Reward.Contracts" Version="[11.1.0-e.2]" />
   </ItemGroup>
 
   <ItemGroup>

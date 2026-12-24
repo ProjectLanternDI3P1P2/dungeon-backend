@@ -66,13 +66,15 @@ public sealed class DungeonCombatGrpcService(
         );
 
         DateTimeOffset? endedAt;
+        DateTimeOffset? startedAt;
         try
         {
             endedAt = request.EndedAt?.ToDateTimeOffset();
+            startedAt = request.StartedAt?.ToDateTimeOffset();
         }
         catch (InvalidOperationException)
         {
-            throw InvalidArgument("ended_at must be a valid timestamp.");
+            throw InvalidArgument("started_at and ended_at must be valid timestamps.");
         }
 
         string runStatus = await mediator.Send(
@@ -83,7 +85,9 @@ public sealed class DungeonCombatGrpcService(
                 outcome,
                 heroes,
                 defeated,
-                endedAt
+                endedAt,
+                startedAt,
+                request.HasIsSimulated ? request.IsSimulated : null
             ),
             context.CancellationToken
         );

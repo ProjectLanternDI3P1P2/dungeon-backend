@@ -58,10 +58,7 @@ public interface IDungeonRunRepository
 
     void Record(RunObservation observation);
 
-    Task<IReadOnlyList<string>> ReadObservationsAsync(
-        Guid runId,
-        CancellationToken cancellationToken
-    );
+    IAsyncEnumerable<string> ReadObservationsAsync(Guid runId);
 
     void AddOutboxMessage(OutboxMessage message);
 }
