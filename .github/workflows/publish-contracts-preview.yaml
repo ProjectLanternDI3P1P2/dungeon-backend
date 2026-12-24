@@ -1,7 +1,9 @@
 name: Publish a contracts preview
 
-# Preview tags are independent from release-please and stable service releases.
 on:
+  pull_request:
+    branches: [dev]
+    types: [opened, synchronize, reopened, ready_for_review]
   push:
     tags: ["contracts-preview-v*-*"]
 
@@ -9,56 +11,8 @@ permissions: {}
 
 jobs:
   preview:
-    name: Verify and publish Dungeon.Contracts preview
-    if: github.repository == 'ProjectLanternDI3P1P2/dungeon-backend'
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
     permissions:
       contents: read
       packages: write
-    steps:
-      - name: Check out the tagged contract
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          persist-credentials: false
-
-      - name: Set up .NET
-        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
-
-      - name: Pack the official project and verify the preview
-        shell: bash
-        run: |
-          set -euo pipefail
-          version="${GITHUB_REF_NAME#contracts-preview-v}"
-          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+-[a-z][a-z0-9-]*\.[1-9][0-9]*$ ]]
-          project=Dungeon.Contracts
-          dotnet pack "$project/$project.csproj" -c Release -p:PackageVersion="$version" -o "$RUNNER_TEMP/preview"
-          file="$RUNNER_TEMP/preview/$project.$version.nupkg"
-          python3 - "$file" "$project" "$version" <<'PY'
-          import os, sys, zipfile
-          from pathlib import Path
-          from xml.etree import ElementTree
-
-          filename, project, version = sys.argv[1:]
-          with zipfile.ZipFile(filename) as package:
-              metadata = ElementTree.fromstring(package.read(project + ".nuspec"))
-              if metadata.findtext(".//{*}id") != project or metadata.findtext(".//{*}version") != version:
-                  sys.exit("Unexpected package identity")
-              repository = metadata.find(".//{*}repository")
-              expected = "https://github.com/" + os.environ["GITHUB_REPOSITORY"]
-              if repository.get("url", "").removesuffix(".git") != expected or repository.get("commit") != os.environ["GITHUB_SHA"]:
-                  sys.exit("Package repository or commit differs from the tag")
-              sources = list(Path(project, "Protos").glob("*.proto"))
-              if not sources or any(package.read("proto/" + p.name) != p.read_bytes() for p in sources):
-                  sys.exit("Package does not contain the tagged Protobuf sources")
-              package.getinfo("lib/net10.0/" + project + ".dll")
-          PY
-          echo "PREVIEW_FILE=$file" >> "$GITHUB_ENV"
-
-      - name: Publish this preview to the owning repository
-        env:
-          NUGET_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          dotnet nuget push "$PREVIEW_FILE" \
-            --source "https://nuget.pkg.github.com/ProjectLanternDI3P1P2/index.json" \
-            --api-key "$NUGET_AUTH_TOKEN"
+      pull-requests: write
+    uses: ProjectLanternDI3P1P2/leaderboard-backend/.github/workflows/_contract-preview.yaml@1a7481c6b6d1ea876a9284f2374974d0f92ddcd3
