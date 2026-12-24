@@ -1,5 +1,43 @@
 # Changelog
 
+## [2.19.0](https://github.com/ProjectLanternDI3P1P2/dungeon-backend/compare/v2.18.0...v2.19.0) (2026-12-24)
+
+
+### Added
+
+* **dungeon:** figer le groupe de départ et les preuves de fin de combat et de partie ([a65a529](https://github.com/ProjectLanternDI3P1P2/dungeon-backend/commit/a65a5293054a2dfee16185f9d2ea6135d6b45c6d))
+* **dungeon:** mesurer l’activité et les arrivées aux portes ([b8e5cce](https://github.com/ProjectLanternDI3P1P2/dungeon-backend/commit/b8e5cce13176bec9f2c548f75f0bf01e2404cfb9))
+* **dungeon:** record living gate arrivals and server activity intervals ([a9bcc1c](https://github.com/ProjectLanternDI3P1P2/dungeon-backend/commit/a9bcc1c64953d6ab54421ff59ef8ef3a8fefa2a0))
+* **dungeon:** tracer l’exploration et clôturer les preuves du lot C ([28555d1](https://github.com/ProjectLanternDI3P1P2/dungeon-backend/commit/28555d162e81977438a39077df8da6ced8246d3c))
+* record exploration actions and close run evidence through the outbox ([d0c8c81](https://github.com/ProjectLanternDI3P1P2/dungeon-backend/commit/d0c8c817d0ee6ebaf46200b8f27edf53e026c258))
+* retain the initial party, combat acceptance and final hero evidence ([4af9d63](https://github.com/ProjectLanternDI3P1P2/dungeon-backend/commit/4af9d63ef231c7144f0f0f272b6270af663986e6))
+
+
+### Fixed
+
+* clear the open SonarCloud issues ([7bf715c](https://github.com/ProjectLanternDI3P1P2/dungeon-backend/commit/7bf715ca55b90edb6ce45cf363047db7334723a3))
+* **dungeon:** preserve roster and outcome facts across run departures ([f396a31](https://github.com/ProjectLanternDI3P1P2/dungeon-backend/commit/f396a311f00b4a17010bb967caf5c692d96fc3ad))
+* **dungeon:** preserve run membership and terminal timestamps (lot A) ([64782fc](https://github.com/ProjectLanternDI3P1P2/dungeon-backend/commit/64782fcc9307421b503275e678902f7d4602c767))
+* **dungeon:** resolve the hero types shared with Leaderboard.Contracts 4 ([10ea207](https://github.com/ProjectLanternDI3P1P2/dungeon-backend/commit/10ea2072b73f72b023dc6f3ec385e258686efa08))
+* **dungeon:** resolve the hero types shared with Leaderboard.Contracts 4 ([56855f8](https://github.com/ProjectLanternDI3P1P2/dungeon-backend/commit/56855f84d1bbf9231ffb239e0727ca58481ed2ac))
+* **logging:** keep the concurrency exception when a gate closing is skipped ([a304b4a](https://github.com/ProjectLanternDI3P1P2/dungeon-backend/commit/a304b4a05d3b928f0e38cdd507bdf6c762a08984))
+* **logging:** keep the gRPC exception when a hero appearance is unavailable ([adc13a7](https://github.com/ProjectLanternDI3P1P2/dungeon-backend/commit/adc13a747a7e462b52eb5908b1f79b46530d857b))
+
+
+### Performance
+
+* **mobs:** build the spawn receipt with string.Create ([d951a3b](https://github.com/ProjectLanternDI3P1P2/dungeon-backend/commit/d951a3bf29b7cf7068ef93309ec35ec036aa0e62))
+
+
+### Changed
+
+* **api:** bind the user id header when opening a chest ([c55d74d](https://github.com/ProjectLanternDI3P1P2/dungeon-backend/commit/c55d74d77ce1500aceaef7d549123ad91f03515b))
+* **api:** split the run actions out of DungeonRunController ([14617ad](https://github.com/ProjectLanternDI3P1P2/dungeon-backend/commit/14617ad85a12aa07df3d6dfc33099e5cad0557b6))
+* **domain:** make DamageCalculator static ([962f5ce](https://github.com/ProjectLanternDI3P1P2/dungeon-backend/commit/962f5ceb88a94e799a91c4419e019773f1fc6665))
+* **mobs:** extract the start of a fight from the mob turn ([463b42d](https://github.com/ProjectLanternDI3P1P2/dungeon-backend/commit/463b42d6afd2ce13031d1f9b8145636643ddc579))
+* **run:** expose the living hero positions through a method ([b7565bb](https://github.com/ProjectLanternDI3P1P2/dungeon-backend/commit/b7565bb991cbeff5c5308a3cf6130dfd703dbc43))
+* **run:** sort the mobs in a method instead of a copying property ([aca0ddb](https://github.com/ProjectLanternDI3P1P2/dungeon-backend/commit/aca0ddb6403a9c4ae3ce99d8ba848b32bc442458))
+
 ## [2.18.0](https://github.com/ProjectLanternDI3P1P2/dungeon-backend/compare/v2.17.1...v2.18.0) (2026-12-21)
 
 
