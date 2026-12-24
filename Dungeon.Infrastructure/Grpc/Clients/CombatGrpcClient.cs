@@ -57,6 +57,7 @@ public sealed class CombatGrpcClient(
                 {
                     ElementId = monster.ElementId.ToString(),
                     IsBoss = monster.IsBoss,
+                    IsMiniBoss = monster.IsMiniBoss,
                 }
             );
         }

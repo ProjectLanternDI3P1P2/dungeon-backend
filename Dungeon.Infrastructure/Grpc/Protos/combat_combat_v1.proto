@@ -63,6 +63,7 @@ message EncounterMonster {
   // was defeated, and it seeds the choice of the monster.
   string element_id = 1;
   bool is_boss = 2;
+  optional bool is_mini_boss = 3;
 }
 
 message CreateCombatResponse {

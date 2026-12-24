@@ -204,6 +204,41 @@ the outbox worker sends the stored `Leaderboard.Contracts` Protobuf envelope to
 pending until RabbitMQ confirms routing. Retries reuse the message ID and body so
 Leaderboard can deduplicate redeliveries. The first floor is reported as 1.
 
+### Run statistics
+
+Join the start and end on both `game_session_id` and `dungeon_id` (the run ID).
+Both envelopes use the run ID as `transaction_id` and have different message IDs.
+Keep each start actor's player and hero IDs, the initial floor and the envelope's
+`occurred_at`. The start actor count fixes the original party size, even if a
+member leaves before the end. A retry of the start command keeps the original
+snapshot.
+
+The end envelope carries the time of the terminal transition, final floor and
+group outcome. Losses and abandonments list the remaining participants. For a
+win, only surviving heroes of the last fight appear. A missing starter can
+therefore be a departure or a knockout. Keep the starter's participation when
+joining an end received first, and treat conflicting terminal results for the
+same run as an inconsistency. Individual outcomes belong to the consumer's
+versioned scoring policy.
+
+Apply `TrackDungeonStatistics` before deployment. The start payload now
+includes dungeon level, generator version and ruleset version. When the
+Player request supplies a full roster, the start also includes the origin,
+matchmaking group when applicable and each hero's class, personal dungeon
+level and XP level. Join roster entries to actors by hero ID. Legacy calls
+omit that context. The first accepted start remains authoritative on retries.
+
+The [end extensions](Dungeon.Application/Statistics/dungeon_statistics_v1.proto)
+carry a coverage ID, start time, revision and one final state per original
+hero. Use `evidence` to distinguish `standing`, `ko` and `left`. A departure
+retains its persisted time even after the participant row disappears.
+`LeaveDungeonRun` returns the same time to Player on a successful retry.
+For a missing pre-migration departure, the state is `unknown` and
+`complete=false`. The optional terminal combat ID links the last accepted
+fight. Require complete evidence and zero departures before treating a sole
+survivor as the last hero standing. Completeness here covers final states
+only. It does not certify delivery of other streams.
+
 ### Combat XP and the fourth boss
 
 Player supplies the party maximum in `CreateDungeonRun.dungeon_level`.
@@ -217,7 +252,14 @@ The first accepted combat report atomically settles the encounter and writes
 one [CombatResolved](Dungeon.Contracts/Protos/combat_resolved_v1.proto) to the
 outbox. Reward consumes `dungeon.combat-resolved.v1` on the separate
 `dungeon.progression` topic exchange (`RabbitMq:ProgressionExchangeName`).
-Provision its durable queue and binding before enabling publication.
+Before enabling publication, bind independent durable queues for Reward,
+Combat and Leaderboard to the same exchange and routing key. The persisted
+`message_id` identifies the acceptance across all three deliveries.
+`encounter_id` and `resolution_seq` identify and order the encounter within
+the run. Each reported hero has an explicit `state_known` flag. When Combat
+supplies a time, `time_origin=combat` and `combat_ended_at` equals
+`occurred_at`. A legacy report uses `time_origin=acceptance` and leaves
+`combat_ended_at` unset.
 The event includes all reported heroes, including fallen ones. Progression
 checks presence at the original combat end time. The XP flow is independent
 of monster count, loot and the later outcome of the run.
@@ -225,8 +267,8 @@ of monster count, loot and the later outcome of the run.
 Defeating the fourth boss also writes `dungeon.dungeon-run-ended.v1` to the
 same outbox for `dungeon.events`. For a victory, its participants are the
 heroes still standing after that fight. Player checks who was present at
-that instant before granting personal dungeon progress. A knockout is
-revived to one HP only if the adventure continues. Both events use the
+that instant before granting personal dungeon progress. A knocked-out hero
+can explore as a ghost if the adventure continues. Both events use the
 same combat end timestamp, with acceptance time as a fallback for older
 versions of Combat. Anonymous runs lack the ownership data needed for
 progression and continue to skip these publications.

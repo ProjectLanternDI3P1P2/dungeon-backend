@@ -1,3 +1,4 @@
+using Dungeon.Application.Statistics;
 using Dungeon.Domain.Entities;
 using Dungeon.Domain.Enums;
 using Dungeon.Domain.ValueObjects;
@@ -23,7 +24,8 @@ internal static class DungeonRunEndedMessage
         DungeonRunStatus statusBefore,
         DungeonRun run,
         DateTimeOffset endedAt,
-        IReadOnlyList<HeroFinalState> combatants
+        IReadOnlyList<HeroFinalState> combatants,
+        Guid? terminalCombatId = null
     )
     {
         if (statusBefore != DungeonRunStatus.Active || run.Status == DungeonRunStatus.Active)
@@ -48,19 +50,47 @@ internal static class DungeonRunEndedMessage
             participants = participants.Where(member => survivors.Contains(member.HeroId));
         }
 
-        Guid messageId = Guid.NewGuid();
-        var envelope = new GameEventEnvelope
+        // The winners keep their existing meaning. Evidence covers the entire original party.
+        var evidence = new EndedFields
         {
-            EnvelopeVersion = 1,
-            MessageId = messageId.ToString("D"),
-            TransactionId = run.Id.ToString("D"),
-            ProducerSquad = ProducerSquad.Dungeon,
-            EventType = EventType,
-            EventVersion = 1,
-            OccurredAt = Timestamp.FromDateTimeOffset(endedAt),
-            CorrelationId = run.GameSessionId.ToString("D"),
-            CausationId = run.Id.ToString("D"),
-            DungeonRunEnded = new DungeonRunEnded
+            CompletionRevision = 1,
+            CoverageId = Guid.NewGuid().ToString("D"),
+            CoverageStart = Timestamp.FromDateTimeOffset(run.StartedAt),
+            Complete = true,
+        };
+        if (terminalCombatId is { } combatId)
+            evidence.TerminalCombatId = combatId.ToString("D");
+
+        foreach (Guid heroId in run.HeroIds)
+        {
+            var hero = new FinalHero { HeroId = heroId.ToString("D") };
+            if (run.Departures.SingleOrDefault(d => d.HeroId == heroId) is { } departure)
+            {
+                hero.PresenceUntil = Timestamp.FromDateTimeOffset(departure.LeftAt);
+                hero.FinalState = "left";
+                hero.ExitReason = "left";
+            }
+            else if (run.Participants.SingleOrDefault(p => p.HeroId == heroId) is { } member)
+            {
+                hero.PresenceUntil = Timestamp.FromDateTimeOffset(endedAt);
+                bool down =
+                    member.IsGhost || combatants.Any(c => c.HeroId == heroId && !c.IsStanding);
+                hero.FinalState = down ? "ko" : "standing";
+                if (down)
+                    hero.ExitReason = "ko";
+            }
+            else
+            {
+                // A pre-migration departure has no reliable timestamp.
+                hero.FinalState = "unknown";
+                evidence.Complete = false;
+            }
+            evidence.Evidence.Add(hero);
+        }
+
+        return RunCollectionEvent.Create(run, endedAt, EventType, envelope =>
+        {
+            envelope.DungeonRunEnded = new DungeonRunEnded
             {
                 DungeonId = run.Id.ToString("D"),
                 GameSessionId = run.GameSessionId.ToString("D"),
@@ -74,27 +104,9 @@ internal static class DungeonRunEndedMessage
                     ),
                 },
                 FinalFloorNumber = (uint)(run.CurrentFloor + 1),
-                Participants =
-                {
-                    participants.Select(participant => new Actor
-                    {
-                        HeroId = participant.HeroId.ToString("D"),
-                        PlayerId = participant.PlayerId!.Value.ToString("D"),
-                    }),
-                },
-            },
-        };
-
-        IReadOnlyList<string> errors = GameEventContract.Validate(envelope);
-        if (errors.Count != 0)
-            throw new InvalidOperationException(string.Join(" ", errors));
-
-        return new OutboxMessage
-        {
-            MessageId = messageId,
-            RoutingKey = $"{envelope.EventType}.v{envelope.EventVersion}",
-            OccurredAt = endedAt,
-            Body = envelope.ToByteArray(),
-        };
+                Participants = { participants.Select(RunCollectionEvent.ActorOf) },
+            };
+            envelope.DungeonRunEnded.MergeFrom(evidence.ToByteArray());
+        });
     }
 }

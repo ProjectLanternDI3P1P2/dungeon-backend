@@ -18,6 +18,9 @@ public sealed class DungeonRun
 
     private readonly List<RunMob> _mobs = [];
     private readonly List<RunParticipant> _participants = [];
+    private readonly List<RunDeparture> _departures = [];
+    public IReadOnlyList<RunDeparture> Departures => _departures;
+
     private readonly List<RunEncounter> _encounters = [];
     private List<int> _discoveredRoomIds = [];
     private List<Guid> _heroIds = [];
@@ -31,10 +34,9 @@ public sealed class DungeonRun
     public Guid GameSessionId { get; private set; }
 
     /// <summary>
-    /// The heroes of the party, owned by Player: one for a solo run, up to
-    /// <see cref="MaximumPartySize"/> in multiplayer. Locked once the run starts: no hero
-    /// joins or leaves an active run (ADR-GLOB-011). Empty for a run started without a
-    /// roster, such as the REST sandbox.
+    /// The original heroes, up to <see cref="MaximumPartySize"/> in multiplayer.
+    /// This list survives departures. Use <see cref="Participants"/> for current members.
+    /// Empty for a run started without a roster, such as the REST sandbox.
     /// </summary>
     public IReadOnlyList<Guid> HeroIds => _heroIds;
 
@@ -45,8 +47,7 @@ public sealed class DungeonRun
     public bool HasRoster => _heroIds.Count > 0;
 
     /// <summary>
-    /// Whether the player is in the locked party. Nobody joins a run after it starts, so a
-    /// player outside the party never becomes one (ADR-GLOB-011).
+    /// Whether the player is still present. Nobody joins a run after it starts.
     /// </summary>
     public bool IsParticipant(Guid playerId) =>
         HasRoster && _participants.Exists(member => member.PlayerId == playerId);
@@ -585,7 +586,7 @@ public sealed class DungeonRun
         {
             RunParticipant participant = _participants.Single(p => p.HeroId == hero.HeroId);
             // A hero knocked out stays out: it walks on as a ghost (ADR-GLOB-013), nobody revives.
-            participant.Keep(hero.CurrentHp, hero.CurrentMana);
+            participant.Keep(hero.IsStanding ? hero.CurrentHp : 0, hero.CurrentMana);
         }
 
         encounter.Resolve(combatId, outcome, Turn);
@@ -667,6 +668,8 @@ public sealed class DungeonRun
         }
 
         RequireExploring();
+        foreach (var member in _participants.Where(member => member.PlayerId == playerId))
+            _departures.Add(new RunDeparture(member.HeroId, playerId, now));
         _participants.RemoveAll(member => member.PlayerId == playerId);
 
         // Nobody left standing: the ghosts that remain can neither fight nor open the gate.

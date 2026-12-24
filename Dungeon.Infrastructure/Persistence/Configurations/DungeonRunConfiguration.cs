@@ -129,6 +129,19 @@ public class DungeonRunConfiguration : IEntityTypeConfiguration<DungeonRun>
         );
         builder.Navigation(run => run.Encounters).UsePropertyAccessMode(PropertyAccessMode.Field);
 
+        builder.OwnsMany(
+            run => run.Departures,
+            departure =>
+            {
+                departure.ToTable("DungeonRunDepartures");
+                departure.WithOwner().HasForeignKey("DungeonRunId");
+                departure.HasKey("DungeonRunId", nameof(RunDeparture.HeroId));
+                departure.Property(d => d.HeroId).ValueGeneratedNever();
+                departure.Property(d => d.LeftAt).IsRequired();
+            }
+        );
+        builder.Navigation(run => run.Departures).UsePropertyAccessMode(PropertyAccessMode.Field);
+
         builder.Ignore(run => run.OpenEncounter);
         builder.Ignore(run => run.VisibleEncounter);
 
