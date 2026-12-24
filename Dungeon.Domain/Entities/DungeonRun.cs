@@ -535,8 +535,11 @@ public sealed class DungeonRun
     }
 
     /// <summary>Combat opened the fight of the encounter. Idempotent.</summary>
-    public void MarkEncounterCombatStarted(Guid encounterId, Guid combatId) =>
-        RequireEncounter(encounterId).CombatStarted(combatId);
+    public void MarkEncounterCombatStarted(
+        Guid encounterId,
+        Guid combatId,
+        DateTimeOffset? startedAt = null
+    ) => RequireEncounter(encounterId).CombatStarted(combatId, startedAt);
 
     /// <summary>Combat could not be reached: the encounter waits for a retry, the party stays blocked.</summary>
     public void MarkEncounterCombatUnavailable(Guid encounterId) =>
@@ -555,7 +558,8 @@ public sealed class DungeonRun
         EncounterOutcome outcome,
         IReadOnlyCollection<HeroFinalState> heroes,
         IReadOnlyCollection<Guid> defeatedElementIds,
-        GeneratedDungeon dungeon
+        GeneratedDungeon dungeon,
+        DateTimeOffset? resolvedAt = null
     )
     {
         RunEncounter encounter = RequireEncounter(encounterId);
@@ -590,7 +594,13 @@ public sealed class DungeonRun
             participant.Keep(hero.IsStanding ? hero.CurrentHp : 0, hero.CurrentMana);
         }
 
-        encounter.Resolve(combatId, outcome, Turn);
+        encounter.Resolve(
+            combatId,
+            outcome,
+            Turn,
+            resolvedAt,
+            [.. heroes.Where(h => !h.IsStanding).Select(h => h.HeroId)]
+        );
         return encounter;
     }
 

@@ -211,7 +211,8 @@ public sealed class DungeonRunGrpcServiceIntegrationTests : IAsyncLifetime
             var run = await db.DungeonRuns.SingleAsync(token);
             RunEncounter boss = OpenNextBoss(run, dungeon);
             var combatId = Guid.NewGuid();
-            run.MarkEncounterCombatStarted(boss.Id, combatId);
+            var confirmed = run.StartedAt.AddMinutes(floor - 1).AddSeconds(30);
+            run.MarkEncounterCombatStarted(boss.Id, combatId, confirmed);
             await db.SaveChangesAsync(token);
             var report = new ReportCombatResultRequest
             {
@@ -235,6 +236,13 @@ public sealed class DungeonRunGrpcServiceIntegrationTests : IAsyncLifetime
             result.RunStatus.Should().Be(floor < 4 ? "active" : "won");
             report.CommandId = Guid.NewGuid().ToString();
             await combat.ReportCombatResultAsync(report, cancellationToken: token);
+
+            var saved = (await db.DungeonRuns.AsNoTracking().SingleAsync(token)).Encounters.Single(
+                c => c.Id == boss.Id
+            );
+            saved.CombatStartedAt.Should().Be(confirmed);
+            saved.ResolvedAt.Should().Be(report.EndedAt.ToDateTimeOffset());
+            saved.KnockedOutHeroIds.Should().Equal(Guid.Parse(report.Heroes[1].HeroId));
 
             var messages = await db.OutboxMessages.AsNoTracking().ToListAsync(token);
             var victories = messages
@@ -714,8 +722,29 @@ public sealed class DungeonRunGrpcServiceIntegrationTests : IAsyncLifetime
         summary.GetProperty("complete").GetBoolean().Should().Be(hasDepartureHistory);
         summary.GetProperty("expected_combat_ids").GetArrayLength().Should().Be(0);
         var streams = summary.GetProperty("streams").EnumerateArray().ToArray();
-        streams.Should().HaveCount(7);
-        streams.Count(x => x.GetProperty("count").GetInt32() == 0).Should().Be(5);
+        streams.Should().HaveCount(9);
+        streams
+            .Single(x => x.GetProperty("kind").GetString() == "D10")
+            .GetProperty("count")
+            .GetInt32()
+            .Should()
+            .Be(0);
+        var activity = streams.Single(x => x.GetProperty("kind").GetString() == "D13");
+        activity.GetProperty("complete").GetBoolean().Should().Be(hasDepartureHistory);
+        if (hasDepartureHistory)
+        {
+            activity.GetProperty("count").GetInt32().Should().Be(3);
+            var departedHero = records.Single(r =>
+                r.GetProperty("event").GetString() == "D13"
+                && r.GetProperty("hero_id").GetString() == start.Participants[2].HeroId
+            );
+            departedHero
+                .GetProperty("ended_at")
+                .GetDateTimeOffset()
+                .Should()
+                .Be(firstDeparture.EffectiveAt.ToDateTimeOffset());
+            departedHero.GetProperty("state").GetString().Should().Be("active");
+        }
         events.Select(e => e.MessageId).Should().OnlyHaveUniqueItems();
         foreach (var fact in events)
         {

@@ -36,6 +36,7 @@ internal sealed class ExplorationClosure(DungeonRun run, OutboxMessage terminal)
     private readonly Dictionary<(Guid Hero, int Floor), JsonArray> steps = [];
     private readonly List<string> records = [];
     private readonly List<OutboxMessage> batches = [];
+    private RunActivity? activity;
     private int bytes;
 
     public static async Task StoreAsync(
@@ -64,7 +65,24 @@ internal sealed class ExplorationClosure(DungeonRun run, OutboxMessage terminal)
         var kind = record["event"]!.GetValue<string>();
         switch (kind)
         {
+            case "D06"
+                when counts[kind] == 0
+                    && record["activity_policy_version"]?.GetValue<string>() == RunActivity.Policy:
+                // Runs already in flight at rollout cannot certify either new stream.
+                activity = new RunActivity(
+                    run,
+                    record["occurred_at"]!.GetValue<DateTimeOffset>(),
+                    terminal.OccurredAt,
+                    Emit
+                );
+                counts.Add(RunActivity.GateStream, 0);
+                counts.Add(RunActivity.IntervalStream, 0);
+                break;
+            case "D09":
+                activity?.Encounter(record);
+                break;
             case "D08":
+                activity?.Step(record);
                 Step(record);
                 return;
             case "D07":
@@ -74,6 +92,7 @@ internal sealed class ExplorationClosure(DungeonRun run, OutboxMessage terminal)
                 break;
             case "D03":
                 FlushSteps();
+                activity?.Transition(record);
                 record["transition_seq"] = counts[kind] + 1;
                 break;
             case "D11":
@@ -127,6 +146,7 @@ internal sealed class ExplorationClosure(DungeonRun run, OutboxMessage terminal)
     {
         FlushSteps();
 
+        activity?.Finish();
         var combats = run
             .Encounters.Where(e => e.Status == EncounterStatus.Resolved && e.CombatId.HasValue)
             .OrderBy(e => e.ResolvedOnTurn)
@@ -141,6 +161,7 @@ internal sealed class ExplorationClosure(DungeonRun run, OutboxMessage terminal)
             .Select(pair => new
             {
                 kind = pair.Key,
+                complete = activity?.Complete(pair.Key),
                 count = pair.Value,
                 first_seq = pair.Value == 0 ? (int?)null : 1,
                 last_seq = pair.Value,

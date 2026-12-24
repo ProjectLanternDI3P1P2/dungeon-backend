@@ -34,6 +34,15 @@ public sealed class RunEncounter
 
     public Guid? CombatId { get; private set; }
 
+    /// <summary>First confirmation received by Dungeon. Before that the party waits, including retries.</summary>
+    public DateTimeOffset? CombatStartedAt { get; private set; }
+
+    /// <summary>The effective end reported by Combat, as used for D04 and D02.</summary>
+    public DateTimeOffset? ResolvedAt { get; private set; }
+
+    /// <summary>Retain the transition to spectator even when the hero later leaves the run.</summary>
+    public Guid[]? KnockedOutHeroIds { get; private set; }
+
     public EncounterOutcome? Outcome { get; private set; }
 
     public int CreatedOnTurn { get; private set; }
@@ -74,13 +83,14 @@ public sealed class RunEncounter
         };
     }
 
-    internal void CombatStarted(Guid combatId)
+    internal void CombatStarted(Guid combatId, DateTimeOffset? startedAt)
     {
         if (Status == EncounterStatus.Resolved)
         {
             return;
         }
 
+        CombatStartedAt ??= startedAt;
         Status = EncounterStatus.Active;
         CombatId = combatId;
     }
@@ -93,11 +103,19 @@ public sealed class RunEncounter
         }
     }
 
-    internal void Resolve(Guid combatId, EncounterOutcome outcome, int turn)
+    internal void Resolve(
+        Guid combatId,
+        EncounterOutcome outcome,
+        int turn,
+        DateTimeOffset? resolvedAt,
+        Guid[] knockedOutHeroIds
+    )
     {
         Status = EncounterStatus.Resolved;
         CombatId = combatId;
         Outcome = outcome;
         ResolvedOnTurn = turn;
+        ResolvedAt = resolvedAt;
+        KnockedOutHeroIds = knockedOutHeroIds;
     }
 }
