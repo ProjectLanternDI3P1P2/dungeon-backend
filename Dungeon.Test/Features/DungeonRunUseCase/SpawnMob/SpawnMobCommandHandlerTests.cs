@@ -59,7 +59,7 @@ public class SpawnMobCommandHandlerTests
         refusal.Errors.Should().ContainSingle();
         refusal.Errors.Single().PropertyName.Should().Be(nameof(SpawnMobCommand.Kind));
         refusal.Errors.Single().ErrorMessage.Should().Be(SpawnMobValidator.KindMessage);
-        _run.Mobs.Should().HaveCount(mobs);
+        _run.MobsInOrder().Should().HaveCount(mobs);
         _run.Turn.Should().Be(turn);
     }
 

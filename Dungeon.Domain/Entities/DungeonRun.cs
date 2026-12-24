@@ -102,10 +102,13 @@ public sealed class DungeonRun
     public DateTimeOffset StartedAt { get; private set; }
 
     /// <summary>
-    /// The mobs of the current floor, dead ones included, in element order: the order they act
-    /// in. Sorted here because the database returns its rows in no particular order.
+    /// The mobs of the current floor, dead ones included, in no particular order: the database
+    /// returns its rows as it likes. <see cref="MobsInOrder"/> gives the order they act in.
     /// </summary>
-    public IReadOnlyList<RunMob> Mobs => [.. _mobs.OrderBy(mob => mob.ElementId)];
+    public IReadOnlyList<RunMob> Mobs => _mobs;
+
+    /// <summary>A sorted copy of <see cref="Mobs"/>, in element order: the order they act in.</summary>
+    public IReadOnlyList<RunMob> MobsInOrder() => [.. _mobs.OrderBy(mob => mob.ElementId)];
 
     /// <summary>The rooms of the current floor a hero of the party has set foot in.</summary>
     public IReadOnlyList<int> DiscoveredRoomIds => _discoveredRoomIds;
@@ -146,7 +149,7 @@ public sealed class DungeonRun
     }
 
     /// <summary>Where the mobs look for someone: every hero not knocked out.</summary>
-    internal IReadOnlyList<Position> LivingHeroPositions =>
+    internal IReadOnlyList<Position> LivingHeroPositions() =>
         _participants.Count == 0
             ? [new Position(HeroX, HeroY)]
             : [.. _participants.Where(member => !member.IsGhost).Select(member => member.Position)];
@@ -724,7 +727,8 @@ public sealed class DungeonRun
         }
 
         if (
-            LivingHeroPositions.Contains(at) || _mobs.Any(mob => mob.IsActive && mob.Position == at)
+            LivingHeroPositions().Contains(at)
+            || _mobs.Any(mob => mob.IsActive && mob.Position == at)
         )
         {
             throw new InvalidSpawnException(at, "the tile is taken");

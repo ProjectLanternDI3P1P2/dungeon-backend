@@ -33,9 +33,9 @@ public class MobContactTests
         run.MoveHero(Direction.East, dungeon, MobRules.Default);
 
         // Assert: it died where it stepped, on this very turn.
-        run.Mobs[0].Position.Should().Be(new Position(3, 2));
-        run.Mobs[0].IsActive.Should().BeFalse();
-        run.Mobs[0].KilledOnTurn.Should().Be(run.Turn);
+        run.MobsInOrder()[0].Position.Should().Be(new Position(3, 2));
+        run.MobsInOrder()[0].IsActive.Should().BeFalse();
+        run.MobsInOrder()[0].KilledOnTurn.Should().Be(run.Turn);
     }
 
     [Fact]
@@ -44,15 +44,15 @@ public class MobContactTests
         // Arrange
         (DungeonRun run, GeneratedDungeon dungeon) = Room("H....", ".....", "..z..");
         run.MoveHero(Direction.East, dungeon, MobRules.Default);
-        Position where = run.Mobs[0].Position;
+        Position where = run.MobsInOrder()[0].Position;
 
         // Act
         run.MoveHero(Direction.South, dungeon, MobRules.Default);
         run.MoveHero(Direction.South, dungeon, MobRules.Default);
 
         // Assert
-        run.Mobs[0].IsActive.Should().BeFalse();
-        run.Mobs[0].Position.Should().Be(where);
+        run.MobsInOrder()[0].IsActive.Should().BeFalse();
+        run.MobsInOrder()[0].Position.Should().Be(where);
     }
 
     [Fact]
@@ -68,6 +68,6 @@ public class MobContactTests
         act.Should().Throw<InvalidMoveException>();
         run.HeroPosition.Should().Be(new Position(1, 1));
         run.Turn.Should().Be(0);
-        run.Mobs[0].IsActive.Should().BeTrue();
+        run.MobsInOrder()[0].IsActive.Should().BeTrue();
     }
 }

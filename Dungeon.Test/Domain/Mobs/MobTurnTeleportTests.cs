@@ -25,7 +25,7 @@ public class MobTurnTeleportTests
     private static Direction Pace(int turn) => turn % 2 == 0 ? Direction.East : Direction.West;
 
     private static RunMob Mage(DungeonRun run) =>
-        run.Mobs.Single(mob => mob.Kind == EnemyKind.Mage);
+        run.MobsInOrder().Single(mob => mob.Kind == EnemyKind.Mage);
 
     [Fact]
     public void Mage_IsAggro_AsSoonAsItsRoomIsDiscovered()

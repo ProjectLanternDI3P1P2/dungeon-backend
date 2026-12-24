@@ -25,7 +25,7 @@ public sealed class OpenChestCommandHandler(
     IPlayerIdentityClient playerIdentity
 ) : IRequestHandler<OpenChestCommand, ChestLoot>
 {
-    // TODO: derive this from the dungeon run once its difficulty is modelled.
+    // Known limit: fixed until the difficulty of a dungeon run is modelled.
     private const string DefaultRewardDifficulty = "NORMAL";
 
     public async Task<ChestLoot> Handle(

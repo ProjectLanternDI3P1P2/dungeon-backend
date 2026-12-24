@@ -7,7 +7,7 @@ namespace Dungeon.Domain.Mobs;
 /// How many steps every walkable tile of a floor lies from an origin, by breadth-first
 /// search. Mobs walk down it to reach the hero; a diagonal step never cuts a wall corner.
 /// </summary>
-// TODO(tech-debt): one search over the whole floor per turn (two with bats) — limit it to a
+// Known limit: one search over the whole floor per turn (two with bats) — limit it to a
 // radius or reuse it between turns if a floor grows past a few thousand tiles.
 internal sealed class DistanceField
 {

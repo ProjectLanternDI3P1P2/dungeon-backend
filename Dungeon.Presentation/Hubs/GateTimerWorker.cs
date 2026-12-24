@@ -89,9 +89,13 @@ public sealed class GateTimerWorker(
             );
             return true;
         }
-        catch (DbUpdateConcurrencyException)
+        catch (DbUpdateConcurrencyException exception)
         {
-            logger.Debug("Dungeon run {RunId} changed while its gate closed; skipped.", runId);
+            logger.Debug(
+                exception,
+                "Dungeon run {RunId} changed while its gate closed; skipped.",
+                runId
+            );
             return false;
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
