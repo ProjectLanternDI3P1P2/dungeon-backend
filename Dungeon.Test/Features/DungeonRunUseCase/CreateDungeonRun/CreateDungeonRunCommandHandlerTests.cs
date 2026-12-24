@@ -365,6 +365,10 @@ public class CreateDungeonRunCommandHandlerTests
         _storedRun!.Participants.Select(participant => participant.HeroId).Should().Equal(heroId);
         _storedRun.HasRoster.Should().BeFalse();
         _dungeonRunRepositoryMock.Verify(
+            repository => repository.AddOutboxMessage(It.IsAny<OutboxMessage>()),
+            Times.Never
+        );
+        _dungeonRunRepositoryMock.Verify(
             repository =>
                 repository.FindHeroesInActiveRunAsync(
                     It.IsAny<IReadOnlyCollection<Guid>>(),

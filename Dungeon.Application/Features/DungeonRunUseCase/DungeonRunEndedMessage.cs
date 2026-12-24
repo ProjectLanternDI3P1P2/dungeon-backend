@@ -1,8 +1,6 @@
 using Dungeon.Domain.Entities;
 using Dungeon.Domain.Enums;
 using Dungeon.Domain.ValueObjects;
-using Google.Protobuf;
-using Google.Protobuf.WellKnownTypes;
 using Leaderboard.Contracts.Collection.V1;
 
 namespace Dungeon.Application.Features.DungeonRunUseCase;
@@ -48,19 +46,8 @@ internal static class DungeonRunEndedMessage
             participants = participants.Where(member => survivors.Contains(member.HeroId));
         }
 
-        Guid messageId = Guid.NewGuid();
-        var envelope = new GameEventEnvelope
-        {
-            EnvelopeVersion = 1,
-            MessageId = messageId.ToString("D"),
-            TransactionId = run.Id.ToString("D"),
-            ProducerSquad = ProducerSquad.Dungeon,
-            EventType = EventType,
-            EventVersion = 1,
-            OccurredAt = Timestamp.FromDateTimeOffset(endedAt),
-            CorrelationId = run.GameSessionId.ToString("D"),
-            CausationId = run.Id.ToString("D"),
-            DungeonRunEnded = new DungeonRunEnded
+        return RunCollectionEvent.Create(run, endedAt, EventType, envelope =>
+            envelope.DungeonRunEnded = new DungeonRunEnded
             {
                 DungeonId = run.Id.ToString("D"),
                 GameSessionId = run.GameSessionId.ToString("D"),
@@ -74,27 +61,8 @@ internal static class DungeonRunEndedMessage
                     ),
                 },
                 FinalFloorNumber = (uint)(run.CurrentFloor + 1),
-                Participants =
-                {
-                    participants.Select(participant => new Actor
-                    {
-                        HeroId = participant.HeroId.ToString("D"),
-                        PlayerId = participant.PlayerId!.Value.ToString("D"),
-                    }),
-                },
-            },
-        };
-
-        IReadOnlyList<string> errors = GameEventContract.Validate(envelope);
-        if (errors.Count != 0)
-            throw new InvalidOperationException(string.Join(" ", errors));
-
-        return new OutboxMessage
-        {
-            MessageId = messageId,
-            RoutingKey = $"{envelope.EventType}.v{envelope.EventVersion}",
-            OccurredAt = endedAt,
-            Body = envelope.ToByteArray(),
-        };
+                Participants = { participants.Select(RunCollectionEvent.ActorOf) },
+            }
+        );
     }
 }
