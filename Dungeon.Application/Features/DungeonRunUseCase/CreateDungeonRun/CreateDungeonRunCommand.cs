@@ -28,5 +28,10 @@ public record CreateDungeonRunCommand(
     Guid? RequestedByPlayerId = null,
     Guid? CreatorPlayerId = null,
     IReadOnlyList<Guid>? SandboxHeroIds = null,
-    int DungeonLevel = 1
+    int DungeonLevel = 1,
+    string? Origin = null,
+    Guid? MatchmakingGroupId = null,
+    IReadOnlyList<HeroAtStart>? Roster = null
 ) : ICommand;
+
+public sealed record HeroAtStart(Guid HeroId, string ClassCode, uint DungeonLevel, uint HeroLevel);

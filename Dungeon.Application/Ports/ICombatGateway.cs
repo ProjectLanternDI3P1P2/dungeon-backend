@@ -36,7 +36,7 @@ public sealed record CombatEncounterHero(
     Guid PlayerId
 );
 
-public sealed record CombatEncounterMonster(Guid ElementId, bool IsBoss);
+public sealed record CombatEncounterMonster(Guid ElementId, bool IsBoss, bool IsMiniBoss = false);
 
 /// <summary>Combat could not open the fight; the encounter waits for a retry.</summary>
 public sealed class CombatUnavailableException(string message, Exception? innerException = null)

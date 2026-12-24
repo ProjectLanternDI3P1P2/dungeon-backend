@@ -52,6 +52,12 @@ and the initial `snapshot` of the run.
 - `creator_player_id` (field 7, required string) is the session creator's UUID
   from Player's stored session. Dungeon rejects the start if the IDs differ.
 
+The optional starting context is sent as a complete group. Use `origin=manual`
+for a manual lobby or `origin=matchmaking` with a `matchmaking_group_id`.
+Provide `class_code` (warrior, shaman or mage), `dungeon_level_at_start` and
+`hero_level_at_start` for every participant. Both levels must be positive.
+Older clients may omit the entire context.
+
 The response `snapshot` holds the `run_id`, the `game_session_id`, the `status`
 (`active`), the `current_floor`, the `turn` (0), the locked `hero_ids`, the
 `started_at` instant (ISO 8601, UTC) and the `current_room_id` when the party
@@ -99,6 +105,13 @@ CreateDungeonRunResponse run = await client.CreateDungeonRunAsync(
 );
 ```
 
+### `DungeonRunService/LeaveDungeonRun`
+
+The internal response includes `left` and, when available, the original
+`effective_at` timestamp. Player uses this instant even when a successful
+reply was lost and the call retried. A refusal or `left=false` leaves the
+member in Player's session until the authoritative outcome arrives.
+
 ## DungeonCombatService (`dungeon_combat_v1.proto`)
 
 Called by Combat, on the internal gRPC endpoint only, once a fight Dungeon opened
@@ -113,7 +126,7 @@ report must include at least one survivor. Set `ended_at` to
 the instant the fight ended and retain it across retries. If omitted by an older
 client, Dungeon uses its first acceptance time.
 
-## Combat results for Reward
+## Combat results for Reward, Combat and Leaderboard
 
 The durable topic exchange `dungeon.progression` carries a serialized
 `Progression.Combat.V1.CombatResolved` under `dungeon.combat-resolved.v1`.
@@ -123,3 +136,12 @@ for business purposes. Every event includes the run and game session IDs, the
 frozen dungeon level, the one-based encounter floor, the combat end instant
 and hero/owner pairs. Only `won = true` triggers XP. Losses and retreats set
 `won = false` explicitly. A knocked-out participant remains in this combat list.
+
+
+Each consumer binds its own queue. The original delivery ID is also the
+Dungeon acceptance ID. `encounter_id` and one-based `resolution_seq` are
+scoped to the run. `state_known=true` marks a reported participant's state.
+A legacy message lacking that flag cannot certify survival. A report with
+`ended_at` yields `time_origin=combat` and sends that timestamp in both
+`combat_ended_at` and `occurred_at`. The fallback is `time_origin=acceptance`
+with `combat_ended_at` omitted.

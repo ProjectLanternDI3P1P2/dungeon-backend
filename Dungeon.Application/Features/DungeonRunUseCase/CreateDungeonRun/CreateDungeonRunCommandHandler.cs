@@ -114,7 +114,7 @@ public sealed class CreateDungeonRunCommandHandler(
 
         // Snapshot the initial roster before anyone can leave. Sandbox runs have no owners.
         if (run.HasRoster)
-            dungeonRunRepository.AddOutboxMessage(DungeonRunStartedMessage.Create(run));
+            dungeonRunRepository.AddOutboxMessage(DungeonRunStartedMessage.Create(run, request));
     }
 
     /// <summary>

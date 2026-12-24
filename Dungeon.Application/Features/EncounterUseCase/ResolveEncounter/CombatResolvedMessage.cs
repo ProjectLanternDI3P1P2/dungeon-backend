@@ -31,6 +31,13 @@ public static class CombatResolvedMessage
             CombatId = report.CombatId.ToString("D"),
             RunId = run.Id.ToString("D"),
             GameSessionId = run.GameSessionId.ToString("D"),
+            EncounterId = encounter.Id.ToString("D"),
+            ResolutionSeq = (uint)
+                run.Encounters.Count(item => item.Status == EncounterStatus.Resolved),
+            TimeOrigin = report.EndedAt.HasValue ? "combat" : "acceptance",
+            CombatEndedAt = report.EndedAt is { } endedAt
+                ? Timestamp.FromDateTimeOffset(endedAt)
+                : null,
             DungeonLevel = run.DungeonLevel,
             Floor = encounter.Floor + 1,
             OccurredAt = Timestamp.FromDateTimeOffset(resolvedAt),
@@ -43,6 +50,7 @@ public static class CombatResolvedMessage
                     HeroId = hero.HeroId.ToString("D"),
                     PlayerId = owners[hero.HeroId]!.Value.ToString("D"),
                     KnockedOut = !hero.IsStanding,
+                    StateKnown = true,
                 }),
             },
         };

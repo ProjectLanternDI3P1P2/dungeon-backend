@@ -18,6 +18,9 @@ public sealed class DungeonRun
 
     private readonly List<RunMob> _mobs = [];
     private readonly List<RunParticipant> _participants = [];
+    private readonly List<RunDeparture> _departures = [];
+    public IReadOnlyList<RunDeparture> Departures => _departures;
+
     private readonly List<RunEncounter> _encounters = [];
     private List<int> _discoveredRoomIds = [];
     private List<Guid> _heroIds = [];
@@ -580,7 +583,7 @@ public sealed class DungeonRun
         {
             RunParticipant participant = _participants.Single(p => p.HeroId == hero.HeroId);
             // A hero knocked out stays out: it walks on as a ghost (ADR-GLOB-013), nobody revives.
-            participant.Keep(hero.CurrentHp, hero.CurrentMana);
+            participant.Keep(hero.IsStanding ? hero.CurrentHp : 0, hero.CurrentMana);
         }
 
         encounter.Resolve(combatId, outcome, Turn);
@@ -662,6 +665,8 @@ public sealed class DungeonRun
         }
 
         RequireExploring();
+        foreach (var member in _participants.Where(member => member.PlayerId == playerId))
+            _departures.Add(new RunDeparture(member.HeroId, playerId, now));
         _participants.RemoveAll(member => member.PlayerId == playerId);
 
         // Nobody left standing: the ghosts that remain can neither fight nor open the gate.

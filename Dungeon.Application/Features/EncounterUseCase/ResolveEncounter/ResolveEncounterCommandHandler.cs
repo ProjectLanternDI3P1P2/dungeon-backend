@@ -41,7 +41,13 @@ public sealed class ResolveEncounterCommandHandler(
         if (CombatResolvedMessage.Create(run, resolved, request, resolvedAt) is { } combat)
             repository.AddOutboxMessage(combat);
         if (
-            DungeonRunEndedMessage.WhenEnded(statusBefore, run, resolvedAt, request.Heroes) is
+            DungeonRunEndedMessage.WhenEnded(
+                statusBefore,
+                run,
+                resolvedAt,
+                request.Heroes,
+                request.CombatId
+            ) is
             { } ended
         )
             repository.AddOutboxMessage(ended);

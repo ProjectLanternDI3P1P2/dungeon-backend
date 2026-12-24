@@ -4,6 +4,7 @@ using System.Net.Http.Json;
 using Dungeon.Application.Features.DungeonRunUseCase.GetDungeonRunById;
 using Dungeon.Application.Features.DungeonRunUseCase.GetDungeonRunHeroes;
 using Dungeon.Application.Models;
+using Dungeon.Application.Statistics;
 using Dungeon.Contracts.V1;
 using Dungeon.Domain.Entities;
 using Dungeon.Domain.Enums;
@@ -13,6 +14,7 @@ using Dungeon.Infrastructure;
 using Dungeon.Infrastructure.Persistence;
 using Dungeon.Test.TestSupport;
 using FluentAssertions;
+using Google.Protobuf;
 using Google.Protobuf.WellKnownTypes;
 using Grpc.Core;
 using Grpc.Net.Client;
@@ -244,6 +246,15 @@ public sealed class DungeonRunGrpcServiceIntegrationTests : IAsyncLifetime
             victory.DungeonLevel.Should().Be(5);
             victory.Won.Should().BeTrue();
             victory.OccurredAt.Should().Be(report.EndedAt);
+            victory.CombatEndedAt.Should().Be(report.EndedAt);
+            victory.TimeOrigin.Should().Be("combat");
+            victory.EncounterId.Should().Be(report.EncounterId);
+            victory.ResolutionSeq.Should().Be((uint)floor);
+            victory.Participants.Should().OnlyContain(p => p.StateKnown);
+            victory
+                .Participants.Single(p => p.HeroId == report.Heroes[1].HeroId)
+                .KnockedOut.Should()
+                .BeTrue();
             victory
                 .Participants.Select(hero => (hero.HeroId, hero.PlayerId))
                 .Should()
@@ -258,6 +269,18 @@ public sealed class DungeonRunGrpcServiceIntegrationTests : IAsyncLifetime
                 envelope.OccurredAt.Should().Be(report.EndedAt);
                 envelope.DungeonRunEnded.Outcome.Should().Be(RunOutcome.Won);
                 envelope.DungeonRunEnded.FinalFloorNumber.Should().Be(4);
+                var proof = EndedFields.Parser.ParseFrom(envelope.DungeonRunEnded.ToByteArray());
+                proof.TerminalCombatId.Should().Be(report.CombatId);
+                proof.Complete.Should().BeTrue();
+                proof.Evidence.Should().HaveCount(2);
+                proof
+                    .Evidence.Single(hero => hero.HeroId == report.Heroes[1].HeroId)
+                    .FinalState.Should()
+                    .Be("ko");
+                proof
+                    .Evidence.Single(hero => hero.HeroId == report.Heroes[0].HeroId)
+                    .FinalState.Should()
+                    .Be("standing");
                 envelope
                     .DungeonRunEnded.Participants.Should()
                     .ContainSingle(hero => hero.HeroId == request.Participants[0].HeroId);
@@ -596,8 +619,12 @@ public sealed class DungeonRunGrpcServiceIntegrationTests : IAsyncLifetime
         exception.Status.Detail.Should().Contain(sharedHero.ToString());
     }
 
-    [Fact]
-    public async Task LeaveThenAbandon_StoresOneOriginalPartyAndOneTerminalPartyAcrossRetries()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task LeaveThenAbandon_StoresOneOriginalPartyAndOneTerminalPartyAcrossRetries(
+        bool hasDepartureHistory
+    )
     {
         var token = TestContext.Current.CancellationToken;
         var start = Request(
@@ -606,6 +633,15 @@ public sealed class DungeonRunGrpcServiceIntegrationTests : IAsyncLifetime
             [Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid()]
         );
         start.Participants[0].PlayerId = start.CreatorPlayerId;
+        start.Origin = "matchmaking";
+        start.MatchmakingGroupId = Guid.NewGuid().ToString();
+        start.DungeonLevel = 3;
+        foreach (var participant in start.Participants)
+        {
+            participant.DungeonLevelAtStart = 3;
+            participant.HeroLevelAtStart = 5;
+            participant.ClassCode = "mage";
+        }
         var created = await Client.CreateDungeonRunAsync(start, cancellationToken: token);
         var leave = new LeaveDungeonRunRequest
         {
@@ -619,7 +655,21 @@ public sealed class DungeonRunGrpcServiceIntegrationTests : IAsyncLifetime
             RunId = created.RunId,
         };
 
-        await Client.LeaveDungeonRunAsync(leave, cancellationToken: token);
+        var firstDeparture = await Client.LeaveDungeonRunAsync(leave, cancellationToken: token);
+        var repeatedDeparture = await Client.LeaveDungeonRunAsync(leave, cancellationToken: token);
+        firstDeparture.Left.Should().BeTrue();
+        repeatedDeparture.EffectiveAt.Should().Be(firstDeparture.EffectiveAt);
+        if (!hasDepartureHistory)
+        {
+            // Simulate a departure committed before TrackDungeonStatistics was deployed.
+            await using var oldScope = factory!.Services.CreateAsyncScope();
+            var oldDb = oldScope.ServiceProvider.GetRequiredService<DungeonDbContext>();
+            var legacyRun = await oldDb.DungeonRuns.SingleAsync(token);
+            oldDb.Remove(legacyRun.Departures.Single());
+            await oldDb.SaveChangesAsync(token);
+        }
+        start.Participants[0].ClassCode = "shaman";
+        start.Participants[0].HeroLevelAtStart = 6;
         await Client.CreateDungeonRunAsync(start, cancellationToken: token);
         await Client.AbandonDungeonRunAsync(abandon, cancellationToken: token);
         await Client.AbandonDungeonRunAsync(abandon, cancellationToken: token);
@@ -649,7 +699,42 @@ public sealed class DungeonRunGrpcServiceIntegrationTests : IAsyncLifetime
             .DungeonRunStarted.Participants.Select(p => (p.HeroId, p.PlayerId))
             .Should()
             .BeEquivalentTo(start.Participants.Select(p => (p.HeroId, p.PlayerId)));
+        var frozen = StartedFields.Parser.ParseFrom(opened.DungeonRunStarted.ToByteArray());
+        frozen.DungeonLevel.Should().Be(3);
+        frozen.GeneratorVersion.Should().Be((uint)run.GeneratorVersion);
+        frozen.RulesetVersion.Should().Be("1");
+        frozen.Origin.Should().Be("matchmaking");
+        frozen.MatchmakingGroupId.Should().Be(start.MatchmakingGroupId);
+        frozen.Roster.Should().HaveCount(3);
+        frozen
+            .Roster.Should()
+            .OnlyContain(p =>
+                p.DungeonLevelAtStart == 3 && p.HeroLevelAtStart == 5 && p.ClassCode == "mage"
+            );
         var closed = events.Single(e => e.DungeonRunEnded is not null);
+        var proof = EndedFields.Parser.ParseFrom(closed.DungeonRunEnded.ToByteArray());
+        proof.CompletionRevision.Should().Be(1);
+        Guid.Parse(proof.CoverageId).Should().NotBeEmpty();
+        proof.HasTerminalCombatId.Should().BeFalse();
+        proof.CoverageStart.ToDateTimeOffset().Should().Be(run.StartedAt);
+        proof.HasComplete.Should().BeTrue();
+        proof.Complete.Should().Be(hasDepartureHistory);
+        proof.Evidence.Should().HaveCount(3);
+        var departed = proof.Evidence.Single(p => p.HeroId == start.Participants[2].HeroId);
+        if (hasDepartureHistory)
+        {
+            departed.FinalState.Should().Be("left");
+            departed.ExitReason.Should().Be("left");
+            departed.PresenceUntil.ToDateTimeOffset().Should().Be(run.Departures.Single().LeftAt);
+            departed.PresenceUntil.Should().Be(firstDeparture.EffectiveAt);
+        }
+        else
+        {
+            departed.FinalState.Should().Be("unknown");
+            departed.HasExitReason.Should().BeFalse();
+            departed.PresenceUntil.Should().BeNull();
+        }
+        proof.Evidence.Count(hero => hero.FinalState == "standing").Should().Be(2);
         closed.DungeonRunEnded.Outcome.Should().Be(RunOutcome.Abandoned);
         closed
             .DungeonRunEnded.Participants.Select(p => (p.HeroId, p.PlayerId))
@@ -694,6 +779,25 @@ public sealed class DungeonRunGrpcServiceIntegrationTests : IAsyncLifetime
         DungeonRunEnded result = GameEventEnvelope.Parser.ParseFrom(ended.Body).DungeonRunEnded;
         result.Outcome.Should().Be(RunOutcome.Abandoned);
         result.Participants.Should().ContainSingle().Which.HeroId.Should().Be(heroId.ToString());
+    }
+
+    [Fact]
+    public async Task CreateDungeonRun_PartialRoster_IsRejectedBeforePersistence()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var request = Request(Guid.NewGuid(), Guid.NewGuid());
+        request.Origin = "manual";
+        request.Participants[0].ClassCode = "mage";
+        request.Participants[0].DungeonLevelAtStart = 2;
+
+        Func<Task> act = () =>
+            Client.CreateDungeonRunAsync(request, cancellationToken: token).ResponseAsync;
+        (await act.Should().ThrowAsync<RpcException>())
+            .Which.StatusCode.Should()
+            .Be(StatusCode.InvalidArgument);
+        await using var scope = factory!.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<DungeonDbContext>();
+        (await db.OutboxMessages.AnyAsync(token)).Should().BeFalse();
     }
 
     [Fact]
