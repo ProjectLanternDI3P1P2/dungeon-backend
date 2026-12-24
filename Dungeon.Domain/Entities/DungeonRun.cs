@@ -283,7 +283,7 @@ public sealed class DungeonRun
     )
     {
         DungeonFloor floor = GetCurrentFloor(dungeon);
-        RunParticipant? hero = playerId is { } player ? ParticipantOf(player) : LeadHero;
+        RunParticipant? hero = ActingHero(playerId);
         if (OpenEncounter is RunEncounter fight)
         {
             throw new EncounterInProgressException(Id, fight.Id);
@@ -369,6 +369,10 @@ public sealed class DungeonRun
 
         return target;
     }
+
+    /// <summary>Use the exact roster order and fallback used by the legacy solo controls.</summary>
+    public RunParticipant? ActingHero(Guid? playerId) =>
+        playerId is { } player ? ParticipantOf(player) : LeadHero;
 
     private RunParticipant ParticipantOf(Guid playerId) =>
         _participants.Find(member => member.PlayerId == playerId)
@@ -802,7 +806,7 @@ public sealed class DungeonRun
             throw new ChestNotFoundException(Id, CurrentFloor, elementId);
         }
 
-        RunParticipant? opener = playerId is { } player ? ParticipantOf(player) : LeadHero;
+        RunParticipant? opener = ActingHero(playerId);
         if (opener is { IsGhost: true })
         {
             throw new GhostCannotInteractException(Id, opener.HeroId);

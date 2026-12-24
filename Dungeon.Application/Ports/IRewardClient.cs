@@ -5,6 +5,16 @@ using Dungeon.Domain.ValueObjects;
 
 namespace Dungeon.Application.Ports;
 
+public sealed record ConsumableUse(Guid RunId, Guid UseId, Guid PlayerId)
+{
+    public string IdempotencyKey => $"{RunId:D}:{UseId:D}";
+}
+
+public sealed record ConsumedPotion(
+    IReadOnlyList<PotionEffect> Effects,
+    DateTimeOffset? DebitedAt = null
+);
+
 /// <summary>Application port for the chest loot and the bags, owned by Rewards.</summary>
 public interface IRewardClient
 {
@@ -14,7 +24,7 @@ public interface IRewardClient
         Guid chestId,
         int floor,
         string difficulty,
-        Guid? openerHeroId,
+        PartyMember? opener,
         CancellationToken cancellationToken
     );
 
@@ -26,10 +36,10 @@ public interface IRewardClient
     /// <returns>The effects of the potion that work out of a fight, useful or not.</returns>
     /// <exception cref="PotionRefusedException">Rewards refused: nothing was taken.</exception>
     /// <exception cref="ServiceUnavailableException">The potion may have been taken: retry with the same key.</exception>
-    Task<IReadOnlyList<PotionEffect>> UseRunConsumableAsync(
+    Task<ConsumedPotion> UseRunConsumableAsync(
         Guid heroId,
         Guid itemInstanceId,
-        string idempotencyKey,
+        ConsumableUse use,
         IReadOnlyCollection<PotionEffectKind> usefulEffects,
         CancellationToken cancellationToken
     );
@@ -43,6 +53,7 @@ public interface IRewardClient
         Guid heroId,
         Guid runId,
         string classCode,
+        Guid playerId,
         CancellationToken cancellationToken
     );
 }

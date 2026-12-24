@@ -19,6 +19,8 @@ internal static class DungeonRunStartedMessage
             DungeonLevel = (uint)run.DungeonLevel,
             GeneratorVersion = (uint)run.GeneratorVersion,
             RulesetVersion = "1",
+            FloorCount = (uint)run.FloorCount,
+            RoomCount = (uint)run.RoomCount,
         };
         if (request.Origin is { } origin)
             fields.Origin = origin;

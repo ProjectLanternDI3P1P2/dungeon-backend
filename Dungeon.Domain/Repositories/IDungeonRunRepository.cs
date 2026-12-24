@@ -56,5 +56,12 @@ public interface IDungeonRunRepository
 
     Task AddAsync(DungeonRun dungeonRun, CancellationToken cancellationToken);
 
+    void Record(RunObservation observation);
+
+    Task<IReadOnlyList<string>> ReadObservationsAsync(
+        Guid runId,
+        CancellationToken cancellationToken
+    );
+
     void AddOutboxMessage(OutboxMessage message);
 }

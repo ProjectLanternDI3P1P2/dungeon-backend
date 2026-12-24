@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Net.Http.Json;
+using System.Text.Json;
 using Dungeon.Application.Features.DungeonRunUseCase.GetDungeonRunById;
 using Dungeon.Application.Features.DungeonUseCase.GetDungeonMap;
 using Dungeon.Application.Models;
@@ -277,6 +278,18 @@ public sealed class DungeonHubRosterIntegrationTests : IAsyncLifetime
         replayed.Accepted.Should().BeTrue();
         (await ReadHpAsync(firstPlayer)).Should().Be(70);
         bag.Taken.Should().Be(1);
+        await using var scope = factory!.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<DungeonDbContext>();
+        var observations = await db
+            .RunObservations.Where(row => row.RunId == runId)
+            .Select(row => row.Data)
+            .ToListAsync(TestContext.Current.CancellationToken);
+        var effect = observations
+            .Select(data => JsonSerializer.Deserialize<JsonElement>(data))
+            .Single(row => row.GetProperty("event").GetString() == "D11");
+        effect.GetProperty("use_id").GetGuid().Should().Be(commandId);
+        effect.GetProperty("hp_before").GetInt32().Should().Be(50);
+        effect.GetProperty("hp_after").GetInt32().Should().Be(70);
     }
 
     [Theory]
@@ -430,6 +443,7 @@ public sealed class DungeonHubRosterIntegrationTests : IAsyncLifetime
             Guid heroId,
             Guid runId,
             string classCode,
+            Guid playerId,
             CancellationToken cancellationToken
         )
         {
@@ -449,17 +463,17 @@ public sealed class DungeonHubRosterIntegrationTests : IAsyncLifetime
 
         public void Release() => held!.SetResult();
 
-        public async Task<IReadOnlyList<PotionEffect>> UseRunConsumableAsync(
+        public async Task<ConsumedPotion> UseRunConsumableAsync(
             Guid heroId,
             Guid itemInstanceId,
-            string idempotencyKey,
+            ConsumableUse use,
             IReadOnlyCollection<PotionEffectKind> usefulEffects,
             CancellationToken cancellationToken
         )
         {
             lock (keys)
             {
-                keys.Add(idempotencyKey);
+                keys.Add(use.IdempotencyKey);
             }
 
             reached.TrySetResult();
@@ -468,7 +482,7 @@ public sealed class DungeonHubRosterIntegrationTests : IAsyncLifetime
                 await held.Task.WaitAsync(cancellationToken);
             }
 
-            return [new PotionEffect(PotionEffectKind.RestoreHp, false, 20)];
+            return new ConsumedPotion([new PotionEffect(PotionEffectKind.RestoreHp, false, 20)]);
         }
 
         public Task<Dungeon.Application.Models.ChestLoot> GenerateChestLootAsync(
@@ -477,7 +491,7 @@ public sealed class DungeonHubRosterIntegrationTests : IAsyncLifetime
             Guid chestId,
             int floor,
             string difficulty,
-            Guid? openerHeroId,
+            PartyMember? opener,
             CancellationToken cancellationToken
         ) => throw new NotSupportedException();
     }

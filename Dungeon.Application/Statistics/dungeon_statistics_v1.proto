@@ -13,6 +13,8 @@ message StartedFields {
   repeated StartingHero roster = 8;
   optional string origin = 9;
   optional string matchmaking_group_id = 10;
+  optional uint32 floor_count = 11;
+  optional uint32 room_count = 12;
 }
 message StartingHero {
   optional string hero_id = 1;
@@ -33,4 +35,33 @@ message FinalHero {
   optional string final_state = 2;
   google.protobuf.Timestamp presence_until = 3;
   optional string exit_reason = 4;
+}
+
+// Additive field of the Leaderboard collection envelope.
+message ExplorationEnvelope {
+  EvidenceBatch evidence_batch = 38;
+}
+message EvidenceBatch {
+  string run_id = 1;
+  string hero_id = 2;
+  string player_id = 3;
+  optional string combat_id = 4;
+  string records_json = 5;
+}
+
+// Extension fields of the remote Reward operations, compatible with Reward.Contracts v11.
+message UseFields {
+  optional string run_id = 5;
+  optional string use_id = 6;
+  optional string player_id = 7;
+}
+message UseResultFields {
+  optional string use_id = 5;
+  google.protobuf.Timestamp applied_at = 6;
+}
+message RefillFields {
+  optional string player_id = 4;
+}
+message LootFields {
+  optional string opener_player_id = 7;
 }

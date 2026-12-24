@@ -57,7 +57,7 @@ public sealed class OpenChestCommandHandlerTests
                     It.IsAny<Guid>(),
                     It.IsAny<int>(),
                     It.IsAny<string>(),
-                    It.IsAny<Guid?>(),
+                    It.IsAny<PartyMember?>(),
                     It.IsAny<CancellationToken>()
                 )
             )
@@ -133,7 +133,7 @@ public sealed class OpenChestCommandHandlerTests
                     It.IsAny<Guid>(),
                     It.IsAny<int>(),
                     It.IsAny<string>(),
-                    It.IsAny<Guid?>(),
+                    It.IsAny<PartyMember?>(),
                     It.IsAny<CancellationToken>()
                 ),
             Times.Never
@@ -256,13 +256,20 @@ public sealed class OpenChestCommandHandlerTests
                     It.IsAny<Guid>(),
                     It.IsAny<int>(),
                     It.IsAny<string>(),
-                    It.IsAny<Guid?>(),
+                    It.IsAny<PartyMember?>(),
                     It.IsAny<CancellationToken>()
                 )
             )
             .Callback(
-                (Guid cause, Guid _, Guid _, int _, string _, Guid? _, CancellationToken _) =>
-                    causes.Add(cause)
+                (
+                    Guid cause,
+                    Guid _,
+                    Guid _,
+                    int _,
+                    string _,
+                    PartyMember? _,
+                    CancellationToken _
+                ) => causes.Add(cause)
             )
             .ThrowsAsync(new RewardsUnavailableException("Rewards is down."));
 
@@ -375,7 +382,7 @@ public sealed class OpenChestCommandHandlerTests
                 _chest.Id,
                 1,
                 "NORMAL",
-                hero,
+                new PartyMember(player, hero),
                 It.IsAny<CancellationToken>()
             )
         );
@@ -435,7 +442,7 @@ public sealed class OpenChestCommandHandlerTests
                     It.IsAny<Guid>(),
                     It.IsAny<int>(),
                     It.IsAny<string>(),
-                    It.IsAny<Guid?>(),
+                    It.IsAny<PartyMember?>(),
                     It.IsAny<CancellationToken>()
                 ),
             times

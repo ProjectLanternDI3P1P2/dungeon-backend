@@ -1,4 +1,5 @@
 using Dungeon.Application.Ports;
+using Dungeon.Application.Statistics;
 using Dungeon.Domain.Entities;
 using Dungeon.Domain.Exceptions;
 using Dungeon.Domain.Repositories;
@@ -114,7 +115,10 @@ public sealed class CreateDungeonRunCommandHandler(
 
         // Snapshot the initial roster before anyone can leave. Sandbox runs have no owners.
         if (run.HasRoster)
+        {
             dungeonRunRepository.AddOutboxMessage(DungeonRunStartedMessage.Create(run, request));
+            new ExplorationJournal(dungeonRunRepository, run, run.StartedAt).Start(dungeon);
+        }
     }
 
     /// <summary>

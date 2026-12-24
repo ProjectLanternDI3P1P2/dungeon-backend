@@ -1,8 +1,10 @@
 using Dungeon.Application.Ports;
+using Dungeon.Application.Statistics;
 using Dungeon.Domain.Entities;
 using Dungeon.Domain.Enums;
 using Dungeon.Domain.Exceptions;
 using Dungeon.Domain.Repositories;
+using Dungeon.Domain.Services;
 using Dungeon.Domain.ValueObjects;
 using MediatR;
 
@@ -12,7 +14,8 @@ public sealed class DrinkPotionCommandHandler(
     IDungeonRunRepository dungeonRunRepository,
     IPlayerIdentityClient playerIdentity,
     IHeroMaximumsClient heroMaximums,
-    IRewardClient rewardClient
+    IRewardClient rewardClient,
+    IClock clock
 ) : IRequestHandler<DrinkPotionCommand, bool>
 {
     public async Task<bool> Handle(DrinkPotionCommand request, CancellationToken cancellationToken)
@@ -58,14 +61,21 @@ public sealed class DrinkPotionCommandHandler(
 
         // Rewards takes the potion now, before the run is saved. If saving fails, the receipt is
         // rolled back with the run, and the retry gets the same effects without a second potion.
-        IReadOnlyList<PotionEffect> effects = await rewardClient.UseRunConsumableAsync(
+        ConsumedPotion potion = await rewardClient.UseRunConsumableAsync(
             hero.HeroId,
             request.ItemInstanceId,
-            $"{request.RunId}:{request.CommandId}",
+            new ConsumableUse(request.RunId, request.CommandId, hero.PlayerId!.Value),
             usefulEffects,
             cancellationToken
         );
-        run.DrinkPotion(hero.HeroId, effects, maximums);
+        var journal = new ExplorationJournal(dungeonRunRepository, run, clock.UtcNow);
+        foreach (var effect in potion.Effects)
+        {
+            int hp = hero.CurrentHp ?? maximums.Hp;
+            int mana = hero.CurrentMana ?? maximums.Mana;
+            run.DrinkPotion(hero.HeroId, [effect], maximums);
+            journal.Effect(hero, request.CommandId, maximums, hp, mana, potion.DebitedAt);
+        }
         return true;
     }
 }

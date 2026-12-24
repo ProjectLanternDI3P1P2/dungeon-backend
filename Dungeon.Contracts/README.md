@@ -145,3 +145,12 @@ A legacy message lacking that flag cannot certify survival. A report with
 `ended_at` yields `time_origin=combat` and sends that timestamp in both
 `combat_ended_at` and `occurred_at`. The fallback is `time_origin=acceptance`
 with `combat_ended_at` omitted.
+
+## Confirmed chest openings
+
+`dungeon.chest.opened.v1` retains its existing integration envelope and
+zero-based `floor`. Use the one-based `floor_number` for statistics.
+`chest_id` matches `element_id`. When available, `opener_hero_id`,
+`opener_player_id`, `room_key`, `command_id` and `reward_id` link the
+opening to the run and generated loot. A separate Reward claim determines
+what was transferred. Leaderboard counts D05 in the exploration batch once.

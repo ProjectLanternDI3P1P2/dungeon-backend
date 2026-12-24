@@ -11,10 +11,12 @@ public sealed class Room
         RoomLayout layout,
         int depth,
         IReadOnlyList<int> connectedRoomIds,
-        string? easterEgg = null
+        string? easterEgg = null,
+        string? templateId = null
     )
     {
         EasterEgg = easterEgg;
+        TemplateId = templateId;
         Id = id;
         Type = type;
         GridCell = layout.GridCell;
@@ -28,6 +30,9 @@ public sealed class Room
     public int Id { get; }
 
     public RoomType Type { get; }
+
+    /// <summary>The generator's chosen room template, absent from hand-built test maps.</summary>
+    public string? TemplateId { get; }
 
     /// <summary>Coordinates on the coarse room grid, used for the minimap.</summary>
     public Position GridCell { get; }

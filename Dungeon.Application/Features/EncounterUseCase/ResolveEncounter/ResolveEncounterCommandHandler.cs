@@ -1,6 +1,7 @@
 using Dungeon.Application.Features.DungeonRunUseCase;
 using Dungeon.Application.Models;
 using Dungeon.Application.Ports;
+using Dungeon.Application.Statistics;
 using Dungeon.Domain.Entities;
 using Dungeon.Domain.Enums;
 using Dungeon.Domain.Repositories;
@@ -50,7 +51,7 @@ public sealed class ResolveEncounterCommandHandler(
             ) is
             { } ended
         )
-            repository.AddOutboxMessage(ended);
+            await ExplorationClosure.StoreAsync(repository, run, ended, cancellationToken);
 
         logger.Information(
             "Encounter {EncounterId} of run {RunId} resolved by combat {CombatId}: {Outcome}, {DefeatedCount} defeated mob(s), run status {RunStatus}.",

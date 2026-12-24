@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Net;
 using System.Net.Http.Json;
+using System.Text.Json;
 using Dungeon.Application.Features.DungeonRunUseCase.GetDungeonRunById;
 using Dungeon.Application.Features.DungeonRunUseCase.GetDungeonRunHeroes;
 using Dungeon.Application.Models;
@@ -680,8 +681,41 @@ public sealed class DungeonRunGrpcServiceIntegrationTests : IAsyncLifetime
         run.HeroIds.Should().HaveCount(3);
         run.Participants.Should().HaveCount(2);
         var messages = await db.OutboxMessages.ToListAsync(token);
-        messages.Should().HaveCount(2);
-        var events = messages.Select(m => GameEventEnvelope.Parser.ParseFrom(m.Body)).ToList();
+        messages.Should().HaveCount(3);
+        var events = messages
+            .Where(m => m.RoutingKey != "dungeon.evidence-batch.v1")
+            .Select(m => GameEventEnvelope.Parser.ParseFrom(m.Body))
+            .ToList();
+        var evidenceMessage = messages.Single(m => m.RoutingKey == "dungeon.evidence-batch.v1");
+        var wire = GameEventEnvelope.Parser.ParseFrom(evidenceMessage.Body);
+        wire.EventType.Should().Be("dungeon.evidence-batch");
+        wire.MessageId.Should().Be(evidenceMessage.MessageId.ToString());
+        wire.CausationId.Should().Be(events.Single(e => e.DungeonRunEnded is not null).MessageId);
+        var batch = ExplorationEnvelope.Parser.ParseFrom(evidenceMessage.Body).EvidenceBatch;
+        batch.RunId.Should().Be(created.RunId);
+        start
+            .Participants.Should()
+            .Contain(p => p.HeroId == batch.HeroId && p.PlayerId == batch.PlayerId);
+        var records = JsonSerializer.Deserialize<JsonElement[]>(batch.RecordsJson)!;
+        records.Should().OnlyContain(r => r.GetProperty("run_id").GetString() == created.RunId);
+        var layouts = records.Where(r => r.GetProperty("event").GetString() == "D06").ToArray();
+        layouts.Select(r => r.GetProperty("floor_number").GetInt32()).Should().Equal(1, 2, 3, 4);
+        layouts.Sum(r => r.GetProperty("rooms").GetArrayLength()).Should().Be(run.RoomCount);
+        var visits = records.Where(r => r.GetProperty("event").GetString() == "D07").ToArray();
+        visits.Should().HaveCount(3);
+        visits
+            .Should()
+            .OnlyContain(r =>
+                r.GetProperty("entry_kind").GetString() == "spawn"
+                && r.GetProperty("movement_seq").GetInt32() == 0
+                && !r.GetProperty("is_ghost").GetBoolean()
+            );
+        var summary = records.Single(r => r.GetProperty("event").GetString() == "D14");
+        summary.GetProperty("complete").GetBoolean().Should().Be(hasDepartureHistory);
+        summary.GetProperty("expected_combat_ids").GetArrayLength().Should().Be(0);
+        var streams = summary.GetProperty("streams").EnumerateArray().ToArray();
+        streams.Should().HaveCount(7);
+        streams.Count(x => x.GetProperty("count").GetInt32() == 0).Should().Be(5);
         events.Select(e => e.MessageId).Should().OnlyHaveUniqueItems();
         foreach (var fact in events)
         {
@@ -701,6 +735,8 @@ public sealed class DungeonRunGrpcServiceIntegrationTests : IAsyncLifetime
             .BeEquivalentTo(start.Participants.Select(p => (p.HeroId, p.PlayerId)));
         var frozen = StartedFields.Parser.ParseFrom(opened.DungeonRunStarted.ToByteArray());
         frozen.DungeonLevel.Should().Be(3);
+        frozen.FloorCount.Should().Be(4);
+        frozen.RoomCount.Should().Be((uint)run.RoomCount);
         frozen.GeneratorVersion.Should().Be((uint)run.GeneratorVersion);
         frozen.RulesetVersion.Should().Be("1");
         frozen.Origin.Should().Be("matchmaking");

@@ -45,7 +45,14 @@ public sealed class RefillRunFlasksCommandHandlerTests
 
         // Assert
         _rewards.Verify(
-            x => x.RefillRunFlasksAsync(HeroId, run.Id, "mage", It.IsAny<CancellationToken>()),
+            x =>
+                x.RefillRunFlasksAsync(
+                    HeroId,
+                    run.Id,
+                    "mage",
+                    PlayerId,
+                    It.IsAny<CancellationToken>()
+                ),
             Times.Once
         );
     }

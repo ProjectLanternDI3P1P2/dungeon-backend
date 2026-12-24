@@ -223,6 +223,28 @@ namespace Dungeon.Infrastructure.Migrations
                     b.ToTable("Players");
                 });
 
+            modelBuilder.Entity("Dungeon.Domain.Entities.RunObservation", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<string>("Data")
+                        .IsRequired()
+                        .HasColumnType("jsonb");
+
+                    b.Property<Guid>("RunId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("RunId", "Id");
+
+                    b.ToTable("DungeonRunObservations", (string)null);
+                });
+
             modelBuilder.Entity("Dungeon.Infrastructure.Persistence.Presence.RunConnection", b =>
                 {
                     b.Property<Guid>("RunId")
@@ -467,6 +489,15 @@ namespace Dungeon.Infrastructure.Migrations
                     b.HasOne("Dungeon.Domain.Entities.DungeonRun", null)
                         .WithMany("OpenedChests")
                         .HasForeignKey("DungeonRunId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Dungeon.Domain.Entities.RunObservation", b =>
+                {
+                    b.HasOne("Dungeon.Domain.Entities.DungeonRun", null)
+                        .WithMany()
+                        .HasForeignKey("RunId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });
