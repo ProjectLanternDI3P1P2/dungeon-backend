@@ -2,6 +2,7 @@ using Dungeon.Application.Statistics;
 using Dungeon.Domain.Entities;
 using Google.Protobuf;
 using Leaderboard.Contracts.Collection.V1;
+using StartingHero = Dungeon.Application.Statistics.StartingHero;
 
 namespace Dungeon.Application.Features.DungeonRunUseCase.CreateDungeonRun;
 

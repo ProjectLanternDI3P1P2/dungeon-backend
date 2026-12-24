@@ -5,6 +5,7 @@ using Dungeon.Domain.ValueObjects;
 using Google.Protobuf;
 using Google.Protobuf.WellKnownTypes;
 using Leaderboard.Contracts.Collection.V1;
+using FinalHero = Dungeon.Application.Statistics.FinalHero;
 
 namespace Dungeon.Application.Features.DungeonRunUseCase;
 
