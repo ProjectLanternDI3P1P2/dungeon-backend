@@ -17,6 +17,7 @@ internal static class FloorLayout
         return new
         {
             FloorNumber = number,
+            ActivityPolicyVersion = RunActivity.Policy,
             GeneratorVersion = generatorVersion,
             Rooms = floor.Rooms.Select(room => new
             {

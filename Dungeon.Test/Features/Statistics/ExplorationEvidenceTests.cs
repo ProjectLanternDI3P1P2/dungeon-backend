@@ -1,10 +1,13 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Dungeon.Application.Features.DungeonRunUseCase.AbandonDungeonRun;
 using Dungeon.Application.Features.DungeonRunUseCase.CloseGate;
 using Dungeon.Application.Features.DungeonRunUseCase.CreateDungeonRun;
 using Dungeon.Application.Features.DungeonRunUseCase.DrinkPotion;
+using Dungeon.Application.Features.DungeonRunUseCase.LeaveDungeonRun;
 using Dungeon.Application.Features.DungeonRunUseCase.MoveHero;
 using Dungeon.Application.Features.DungeonRunUseCase.OpenChest;
+using Dungeon.Application.Features.EncounterUseCase.MarkEncounterCombatStarted;
 using Dungeon.Application.Features.EncounterUseCase.ResolveEncounter;
 using Dungeon.Application.Models;
 using Dungeon.Application.Ports;
@@ -152,7 +155,12 @@ public sealed class ExplorationEvidenceTests
             token
         );
 
-    private async Task<Guid> DefeatBoss(bool knockout)
+    private async Task<Guid> DefeatBoss(
+        bool knockout,
+        TimeSpan wait = default,
+        TimeSpan combat = default,
+        bool confirmed = true
+    )
     {
         await Step();
         await Step();
@@ -160,10 +168,19 @@ public sealed class ExplorationEvidenceTests
         List<HeroFinalState> participants = [new HeroFinalState(lead.HeroId, 70, 51, false)];
         if (!run.Participants.Single(p => p.HeroId == second.HeroId).IsGhost)
             participants.Add(new HeroFinalState(second.HeroId, knockout ? 0 : 65, 5, knockout));
+        var combatId = Guid.NewGuid();
+        var open = new MarkEncounterCombatStartedCommandHandler(store.Object, clock.Object);
+        var confirm = new MarkEncounterCombatStartedCommand(run.Id, encounter.Id, combatId);
+        now += wait;
+        if (confirmed)
+            await open.Handle(confirm, token);
+        now += combat;
+        if (confirmed)
+            await open.Handle(confirm, token);
         var report = new ResolveEncounterCommand(
             run.Id,
             encounter.Id,
-            Guid.NewGuid(),
+            combatId,
             EncounterOutcome.Won,
             participants,
             [],
@@ -405,6 +422,13 @@ public sealed class ExplorationEvidenceTests
             await Step(second.PlayerId);
         var rows = await Finish();
         rows.Count(r => Code(r) == "D03").Should().Be(1);
+        rows.Single(r => Code(r) == "D10")
+            .GetProperty("hero_id")
+            .GetGuid()
+            .Should()
+            .Be(lead.HeroId);
+        Duration(Timeline(rows, lead.HeroId), "waiting").Should().Be(DungeonRun.GateWait);
+        Duration(Timeline(rows, second.HeroId), "active").Should().Be(DungeonRun.GateWait);
         rows.Count(r => Code(r) == "D07" && r.GetProperty("entry_kind").GetString() == "gate")
             .Should()
             .Be(2);
@@ -438,5 +462,203 @@ public sealed class ExplorationEvidenceTests
             .Max()
             .Should()
             .Be(1600);
+    }
+
+    private static JsonElement Stream(JsonElement[] rows, string code) =>
+        rows.Single(r => Code(r) == "D14")
+            .GetProperty("streams")
+            .EnumerateArray()
+            .Single(s => s.GetProperty("kind").GetString() == code);
+
+    private static JsonElement[] Timeline(JsonElement[] rows, Guid hero)
+    {
+        var activity = rows.Where(r =>
+                Code(r) == "D13" && r.GetProperty("hero_id").GetGuid() == hero
+            )
+            .ToArray();
+        activity
+            .Select(r => r.GetProperty("interval_seq").GetInt32())
+            .Should()
+            .Equal(Enumerable.Range(1, activity.Length));
+        for (int i = 0; i < activity.Length; i++)
+        {
+            var interval = activity[i];
+            interval.GetProperty("policy_version").GetString().Should().Be("1");
+            var start = interval.GetProperty("started_at").GetDateTimeOffset();
+            var end = interval.GetProperty("ended_at").GetDateTimeOffset();
+            start
+                .Should()
+                .Be(
+                    i == 0
+                        ? DateTimeOffset.UnixEpoch
+                        : activity[i - 1].GetProperty("ended_at").GetDateTimeOffset()
+                );
+            end.Should().BeAfter(start);
+            interval.GetProperty("occurred_at").GetDateTimeOffset().Should().Be(end);
+        }
+        return activity;
+    }
+
+    private static TimeSpan Duration(JsonElement[] intervals, string state) =>
+        intervals
+            .Where(r => r.GetProperty("state").GetString() == state)
+            .Aggregate(TimeSpan.Zero, (sum, r) =>
+                sum
+                + (
+                    r.GetProperty("ended_at").GetDateTimeOffset()
+                    - r.GetProperty("started_at").GetDateTimeOffset()
+                )
+            );
+
+    [Fact]
+    public async Task GateArrival_OrderIsPhysicalAndScopedToTheTransition()
+    {
+        await Start();
+        await DefeatBoss(false);
+        now += TimeSpan.FromMinutes(2);
+        await Step();
+        await Step();
+        now += TimeSpan.FromSeconds(4);
+        await Step(second.PlayerId);
+        await Step(second.PlayerId);
+        await Step(second.PlayerId);
+        now += TimeSpan.FromSeconds(8);
+        var rows = await Finish();
+        var gates = rows.Where(r => Code(r) == "D10").ToArray();
+        var transition = rows.Single(r => Code(r) == "D03").GetProperty("transition_id").GetGuid();
+        gates
+            .Select(g => g.GetProperty("hero_id").GetGuid())
+            .Should()
+            .Equal(lead.HeroId, second.HeroId);
+        gates.Select(g => g.GetProperty("gate_seq").GetInt32()).Should().Equal(1, 2);
+        gates
+            .Should()
+            .OnlyContain(g =>
+                g.GetProperty("transition_id").GetGuid() == transition
+                && g.GetProperty("floor_number").GetInt32() == 1
+                && g.GetProperty("party_size").GetInt32() == 2
+                && !g.GetProperty("is_ghost").GetBoolean()
+            );
+        gates[0]
+            .GetProperty("occurred_at")
+            .GetDateTimeOffset()
+            .Should()
+            .Be(DateTimeOffset.UnixEpoch.AddMinutes(2));
+        Stream(rows, "D10").GetProperty("complete").GetBoolean().Should().BeTrue();
+        Stream(rows, "D13").GetProperty("complete").GetBoolean().Should().BeTrue();
+        var first = Timeline(rows, lead.HeroId);
+        first
+            .Select(r => r.GetProperty("reason").GetString())
+            .Should()
+            .Equal("exploration", "gate", "exploration");
+        Duration(first, "waiting").Should().Be(TimeSpan.FromSeconds(4));
+        Duration(first, "active").Should().Be(TimeSpan.FromSeconds(128));
+        Duration(Timeline(rows, second.HeroId), "waiting").Should().Be(TimeSpan.Zero);
+    }
+
+    [Fact]
+    public async Task DepartingHero_CancelsGateAndHasNoActivityAfterLeaving()
+    {
+        await Start();
+        await DefeatBoss(false);
+        now += TimeSpan.FromSeconds(5);
+        await Step();
+        await Step();
+        now += TimeSpan.FromSeconds(3);
+        var leave = new LeaveDungeonRunCommandHandler(store.Object, clock.Object);
+        await leave.Handle(
+            new LeaveDungeonRunCommand(run.GameSessionId, run.Id, lead.PlayerId),
+            token
+        );
+        var left = now;
+        now += TimeSpan.FromSeconds(8);
+        await Step(second.PlayerId);
+        await Step(second.PlayerId);
+        await Step(second.PlayerId);
+        var rows = await Finish();
+        var gate = rows.Single(r => Code(r) == "D10");
+        gate.GetProperty("hero_id").GetGuid().Should().Be(second.HeroId);
+        gate.GetProperty("party_size").GetInt32().Should().Be(1);
+        var first = Timeline(rows, lead.HeroId);
+        first.Last().GetProperty("ended_at").GetDateTimeOffset().Should().Be(left);
+        Duration(first, "waiting").Should().Be(TimeSpan.FromSeconds(3));
+        Duration(Timeline(rows, second.HeroId), "active").Should().Be(TimeSpan.FromSeconds(16));
+    }
+
+    [Fact]
+    public async Task WaitForCombatConfirmation_IsExcludedAndGhostRemainsASpectator()
+    {
+        await Start();
+        now += TimeSpan.FromMinutes(3);
+        await DefeatBoss(true, TimeSpan.FromMinutes(5), TimeSpan.FromMinutes(4));
+        now += TimeSpan.FromMinutes(8);
+        var rows = await Finish();
+        var first = Timeline(rows, lead.HeroId);
+        first
+            .Select(r => r.GetProperty("reason").GetString())
+            .Should()
+            .Equal("exploration", "combat_start", "combat", "exploration");
+        Duration(first, "waiting").Should().Be(TimeSpan.FromMinutes(5));
+        Duration(first, "active").Should().Be(TimeSpan.FromMinutes(15));
+        var other = Timeline(rows, second.HeroId);
+        Duration(other, "ghost").Should().Be(TimeSpan.FromMinutes(8));
+        Duration(other, "active").Should().Be(TimeSpan.FromMinutes(7));
+        Stream(rows, "D13").GetProperty("complete").GetBoolean().Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task APreDeploymentRun_EmitsNoNewCoverageClaims()
+    {
+        await Start();
+        for (int i = 0; i < observations.Count; i++)
+        {
+            var record = JsonNode.Parse(observations[i])!.AsObject();
+            record.Remove("activity_policy_version");
+            observations[i] = record.ToJsonString();
+        }
+        now += TimeSpan.FromMinutes(1);
+        var rows = await Finish();
+        rows.Single(r => Code(r) == "D14").GetProperty("streams").GetArrayLength().Should().Be(7);
+        rows.Should().NotContain(r => Code(r) == "D10" || Code(r) == "D13");
+    }
+
+    [Fact]
+    public async Task BackwardClock_InvalidatesOnlyActivityCoverage()
+    {
+        await Start();
+        now += TimeSpan.FromMinutes(1);
+        await DefeatBoss(false);
+        now = DateTimeOffset.UnixEpoch;
+        var rows = await Finish();
+        Stream(rows, "D13").GetProperty("complete").GetBoolean().Should().BeFalse();
+        Stream(rows, "D10").GetProperty("complete").GetBoolean().Should().BeTrue();
+        rows.Single(r => Code(r) == "D14").GetProperty("complete").GetBoolean().Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task ResolvedWithoutConfirmation_LeavesOnlyActivityUnverified()
+    {
+        await Start();
+        await DefeatBoss(false, combat: TimeSpan.FromSeconds(4), confirmed: false);
+        now += TimeSpan.FromSeconds(10);
+        var rows = await Finish();
+        Stream(rows, "D13").GetProperty("complete").GetBoolean().Should().BeFalse();
+        Stream(rows, "D10").GetProperty("complete").GetBoolean().Should().BeTrue();
+        rows.Single(r => Code(r) == "D14").GetProperty("complete").GetBoolean().Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task GateStep_ReplayedWhileWaiting_ProducesOneArrival()
+    {
+        await Start();
+        await DefeatBoss(false);
+        await Step();
+        var gate = new MoveHeroCommand(run.Id, "east", Guid.NewGuid(), lead.PlayerId);
+        (await move.Handle(gate, token)).Should().BeTrue();
+        (await move.Handle(gate, token)).Should().BeFalse();
+        now += DungeonRun.GateWait;
+        await Step(second.PlayerId);
+        var rows = await Finish();
+        rows.Single(r => Code(r) == "D10").GetProperty("gate_seq").GetInt32().Should().Be(1);
     }
 }

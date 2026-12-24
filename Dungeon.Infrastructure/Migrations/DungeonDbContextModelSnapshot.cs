@@ -328,6 +328,9 @@ namespace Dungeon.Infrastructure.Migrations
                             b1.Property<Guid?>("CombatId")
                                 .HasColumnType("uuid");
 
+                            b1.Property<DateTimeOffset?>("CombatStartedAt")
+                                .HasColumnType("timestamp with time zone");
+
                             b1.Property<int>("CreatedOnTurn")
                                 .HasColumnType("integer");
 
@@ -337,9 +340,15 @@ namespace Dungeon.Infrastructure.Migrations
                             b1.Property<int>("Floor")
                                 .HasColumnType("integer");
 
+                            b1.PrimitiveCollection<Guid[]>("KnockedOutHeroIds")
+                                .HasColumnType("uuid[]");
+
                             b1.Property<string>("Outcome")
                                 .HasMaxLength(20)
                                 .HasColumnType("character varying(20)");
+
+                            b1.Property<DateTimeOffset?>("ResolvedAt")
+                                .HasColumnType("timestamp with time zone");
 
                             b1.Property<int?>("ResolvedOnTurn")
                                 .HasColumnType("integer");
