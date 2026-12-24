@@ -29,7 +29,7 @@ jobs:
     permissions:
       contents: read
       packages: read
-    uses: ProjectLanternDI3P1P2/leaderboard-backend/.github/workflows/_contract-maintenance.yaml@1a7481c6b6d1ea876a9284f2374974d0f92ddcd3
+    uses: ProjectLanternDI3P1P2/leaderboard-backend/.github/workflows/_contract-maintenance.yaml@c55d94ad32fe62dcf4739ed56910bec281dc3e66
     with:
       operation: sync
       preview: ${{ inputs.preview || '' }}
@@ -42,7 +42,7 @@ jobs:
     permissions:
       contents: read
       packages: write
-    uses: ProjectLanternDI3P1P2/leaderboard-backend/.github/workflows/_contract-maintenance.yaml@1a7481c6b6d1ea876a9284f2374974d0f92ddcd3
+    uses: ProjectLanternDI3P1P2/leaderboard-backend/.github/workflows/_contract-maintenance.yaml@c55d94ad32fe62dcf4739ed56910bec281dc3e66
     with:
       operation: ${{ github.event_name == 'schedule' && 'cleanup' || 'audit' }}
       dry_run: ${{ github.event_name != 'schedule' }}
