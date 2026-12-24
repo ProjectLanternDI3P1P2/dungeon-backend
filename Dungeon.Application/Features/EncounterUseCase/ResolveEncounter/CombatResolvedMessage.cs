@@ -61,7 +61,7 @@ public static class CombatResolvedMessage
             result.CombatStartedAt = Timestamp.FromDateTimeOffset(start);
         if (encounter.IsSimulated is { } simulated)
             result.IsSimulated = simulated;
-        if (result.Won)
+        if (result.Won && result.HasIsSimulated && !result.IsSimulated)
         {
             // Only a victory settles the entire frozen pack. Map IDs repeat on a seed replay.
             foreach (var id in encounter.MobElementIds)

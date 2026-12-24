@@ -77,14 +77,15 @@ public sealed class ResolveEncounterCommandHandlerTests
         {
             StartedAt = run.StartedAt.AddSeconds(5),
             EndedAt = run.StartedAt.AddSeconds(8),
-            IsSimulated = true,
+            IsSimulated = false,
         };
         var token = TestContext.Current.CancellationToken;
         await _handler.Handle(report, token);
         await _handler.Handle(report, token);
         var result = CombatResolved.Parser.ParseFrom(_published.Single().Body);
         result.CombatStartedAt.ToDateTimeOffset().Should().Be(report.StartedAt!.Value);
-        result.IsSimulated.Should().BeTrue();
+        result.HasIsSimulated.Should().BeTrue();
+        result.IsSimulated.Should().BeFalse();
         result
             .DefeatedMonsters.Select(m => Guid.Parse(m.ElementId))
             .Should()
@@ -94,6 +95,43 @@ public sealed class ResolveEncounterCommandHandlerTests
             .OnlyContain(m => !m.IsBoss && !m.IsMiniBoss && !m.IsFinalGuardian);
         result.Participants.Single().HpEnd.Should().Be(80);
         result.Participants.Single().ManaEnd.Should().Be(10);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(null)]
+    public async Task Won_SimulatedOrUnmarkedReport_DoesNotOfferLoot(bool? simulated)
+    {
+        var run = RunInContact(new Dictionary<Guid, Guid> { [HeroId] = PlayerId });
+        var report = Command(run, run.OpenEncounter!, Guid.NewGuid(), EncounterOutcome.Won) with
+        {
+            StartedAt = run.StartedAt.AddSeconds(5),
+            EndedAt = run.StartedAt.AddSeconds(8),
+            IsSimulated = simulated,
+        };
+        var token = TestContext.Current.CancellationToken;
+        await _handler.Handle(report, token);
+        await _handler.Handle(report, token);
+        var result = CombatResolved.Parser.ParseFrom(_published.Single().Body);
+        result.Won.Should().BeTrue();
+        result.HasIsSimulated.Should().Be(simulated.HasValue);
+        result.IsSimulated.Should().Be(simulated == true);
+        result.DefeatedMonsters.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Won_RealOpeningCannotBypassPackValidationThroughALegacyReport()
+    {
+        var run = RunInContact(new Dictionary<Guid, Guid> { [HeroId] = PlayerId });
+        var encounter = run.OpenEncounter!;
+        var report = Command(run, encounter, Guid.NewGuid(), EncounterOutcome.Won) with
+        {
+            DefeatedElementIds = [],
+        };
+        run.MarkEncounterCombatStarted(encounter.Id, report.CombatId, run.StartedAt, true, false);
+        Func<Task> act = () => _handler.Handle(report, TestContext.Current.CancellationToken);
+        await act.Should().ThrowAsync<EncounterNotFoundException>();
+        _published.Should().BeEmpty();
     }
 
     [Theory]

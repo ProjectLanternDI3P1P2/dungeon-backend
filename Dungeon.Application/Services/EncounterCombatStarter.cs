@@ -27,6 +27,7 @@ public sealed class EncounterCombatStarter(
         DungeonRun? run = await repository.GetByIdAsync(runId, cancellationToken);
         if (
             run?.OpenEncounter is not RunEncounter encounter
+            || run.Status != DungeonRunStatus.Active
             || encounter.Status is not (EncounterStatus.Pending or EncounterStatus.Failed)
         )
         {

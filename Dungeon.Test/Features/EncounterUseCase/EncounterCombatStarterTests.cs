@@ -34,6 +34,24 @@ public sealed class EncounterCombatStarterTests
     }
 
     [Fact]
+    public async Task AbandonedRun_NeitherStartsANewFightNorAppliesLateOpeningCallbacks()
+    {
+        var run = RunInContact();
+        var encounter = run.OpenEncounter!;
+        run.Abandon();
+        await _starter.StartPendingAsync(run.Id, TestContext.Current.CancellationToken);
+        _combat.VerifyNoOtherCalls();
+        _sender.VerifyNoOtherCalls();
+
+        run.MarkEncounterCombatUnavailable(encounter.Id);
+        run.MarkEncounterCombatStarted(encounter.Id, Guid.NewGuid(), run.StartedAt, true, false);
+        encounter.Status.Should().Be(EncounterStatus.Pending);
+        encounter.CombatId.Should().BeNull();
+        encounter.CombatStartedAt.Should().BeNull();
+        encounter.IsSimulated.Should().BeNull();
+    }
+
+    [Fact]
     public async Task StartPending_PendingEncounter_OpensTheFightWithTheEncounterAsKey()
     {
         DungeonRun run = RunInContact();

@@ -185,6 +185,98 @@ public sealed class DungeonRunGrpcServiceIntegrationTests : IAsyncLifetime
             .Be(StatusCode.InvalidArgument);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Abandon_OnlyKeepsCombatCreditAcceptedBeforeClosure(bool acceptedFirst)
+    {
+        var token = TestContext.Current.CancellationToken;
+        var request = Request(Guid.NewGuid(), Guid.NewGuid());
+        request.Seed = DungeonTestData.ReferenceSeed.ToString();
+        request.DungeonLevel = 5;
+        var created = await Client.CreateDungeonRunAsync(request, cancellationToken: token);
+        var combat = new DungeonCombatService.DungeonCombatServiceClient(channel!);
+        await using var scope = factory!.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<DungeonDbContext>();
+        var run = await db.DungeonRuns.SingleAsync(token);
+        var boss = OpenNextBoss(run, DungeonTestData.Generate(DungeonTestData.ReferenceSeed));
+        var combatId = Guid.NewGuid();
+        run.MarkEncounterCombatStarted(boss.Id, combatId, run.StartedAt, true, false);
+        await db.SaveChangesAsync(token);
+        var report = new ReportCombatResultRequest
+        {
+            RunId = created.RunId,
+            EncounterId = boss.Id.ToString(),
+            CommandId = combatId.ToString(),
+            CombatId = combatId.ToString(),
+            Outcome = CombatOutcome.Won,
+            StartedAt = Timestamp.FromDateTimeOffset(run.StartedAt),
+            EndedAt = Timestamp.FromDateTimeOffset(run.StartedAt),
+            IsSimulated = false,
+            Heroes =
+            {
+                new HeroFinalState
+                {
+                    HeroId = request.Participants[0].HeroId,
+                    CurrentHp = 20,
+                    CurrentMana = 3,
+                },
+            },
+            DefeatedElementIds = { boss.BossElementId!.Value.ToString() },
+        };
+        if (acceptedFirst)
+            (await combat.ReportCombatResultAsync(report, cancellationToken: token))
+                .RunStatus.Should()
+                .Be("active");
+
+        var accepted = await db
+            .OutboxMessages.AsNoTracking()
+            .Where(m => m.RoutingKey == "dungeon.combat-resolved.v1")
+            .ToListAsync(token);
+        accepted.Should().HaveCount(acceptedFirst ? 1 : 0);
+        if (acceptedFirst)
+            CombatResolved
+                .Parser.ParseFrom(accepted.Single().Body)
+                .DefeatedMonsters.Should()
+                .ContainSingle();
+
+        await Client.AbandonDungeonRunAsync(
+            new AbandonDungeonRunRequest
+            {
+                GameSessionId = request.GameSessionId,
+                RunId = created.RunId,
+            },
+            cancellationToken: token
+        );
+        var closed = await db.DungeonRuns.AsNoTracking().SingleAsync(token);
+        var outbox = await db.OutboxMessages.AsNoTracking().ToListAsync(token);
+        outbox.Should().ContainSingle(m => m.RoutingKey == "dungeon.dungeon-run-ended.v1");
+        outbox
+            .Where(m => m.RoutingKey == "dungeon.combat-resolved.v1")
+            .Should()
+            .BeEquivalentTo(accepted);
+
+        // A replay of an accepted victory and a first delivery after abandonment
+        // both stop retries. Only the former has an outbox message to deliver.
+        for (var attempt = 0; attempt < 2; attempt++)
+        {
+            report.CommandId = Guid.NewGuid().ToString();
+            (await combat.ReportCombatResultAsync(report, cancellationToken: token))
+                .RunStatus.Should()
+                .Be("abandoned");
+        }
+        var saved = await db.DungeonRuns.AsNoTracking().SingleAsync(token);
+        saved.Status.Should().Be(DungeonRunStatus.Abandoned);
+        saved.Turn.Should().Be(closed.Turn);
+        saved.IsFloorBossDefeated.Should().Be(acceptedFirst);
+        saved
+            .Encounters.Single(c => c.Id == boss.Id)
+            .Status.Should()
+            .Be(acceptedFirst ? EncounterStatus.Resolved : EncounterStatus.Active);
+        saved.Participants.Single().CurrentHp.Should().Be(closed.Participants.Single().CurrentHp);
+        (await db.OutboxMessages.AsNoTracking().ToListAsync(token)).Should().BeEquivalentTo(outbox);
+    }
+
     [Fact]
     public async Task ReportCombatResult_FourBossVictories_PersistEachCombatAndEndTheRunOnce()
     {
@@ -257,6 +349,8 @@ public sealed class DungeonRunGrpcServiceIntegrationTests : IAsyncLifetime
             victory.Floor.Should().Be(floor);
             victory.DungeonLevel.Should().Be(5);
             victory.Won.Should().BeTrue();
+            victory.HasIsSimulated.Should().BeFalse();
+            victory.DefeatedMonsters.Should().BeEmpty();
             victory.OccurredAt.Should().Be(report.EndedAt);
             victory.CombatEndedAt.Should().Be(report.EndedAt);
             victory.TimeOrigin.Should().Be("combat");

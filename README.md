@@ -272,13 +272,26 @@ the run. Each reported hero has an explicit `state_known` flag. When Combat
 supplies a time, `time_origin=combat` and `combat_ended_at` equals
 `occurred_at`. A legacy report uses `time_origin=acceptance` and leaves
 `combat_ended_at` unset. New reports supply the effective `combat_started_at`,
-the simulation flag, final HP and mana. Victories include the defeated pack
-after verification against the encounter. Identify a monster by run and
-element ID because a seed replay repeats map IDs. The generator produces
+the simulation flag, final HP and mana. Only victories explicitly marked
+`is_simulated=false` include the defeated pack after verification against
+the encounter. Simulated victories and those without provenance carry no
+loot entries. A legacy report may still qualify for the historical XP flow.
+Identify a monster by run and element ID because a seed replay repeats map
+IDs. The generator produces
 enemies and bosses. Intermediate bosses do not imply mini-bosses.
 The event includes all reported heroes, including fallen ones. Progression
 checks presence at the original combat end time. The XP flow is independent
 of monster count, loot and the later outcome of the run.
+
+Acceptance and abandonment use the same per-run lock. A D04 accepted
+before abandonment remains deliverable with its original message ID even
+after the run ends. A first report arriving after abandonment returns
+`abandoned` without changing the encounter, hero resources, turn or outbox,
+even if Combat supplied an earlier end time. The unresolved encounter
+prevents D14 from certifying the combat stream. A duplicate for the same
+combat returns the current run status without publishing again. A different
+combat ID for an already linked encounter is rejected. Delayed responses
+to `CreateCombat` cannot change a closed run.
 
 Defeating the fourth boss also writes `dungeon.dungeon-run-ended.v1` to the
 same outbox for `dungeon.events`. For a victory, its participants are the
@@ -337,8 +350,7 @@ Apply the additive `RecordEncounterActivity` and `VerifyRunEvidence`
 migrations. The encounter retains Combat's effective start and end times,
 simulation provenance and the heroes knocked out. A result arriving before
 the opening RPC response can certify the same timeline. Legacy runs
-without `activity_policy_version` in D06
-and omit both new streams from D14.
+without `activity_policy_version` in D06 omit both new streams from D14.
 
 D10 uses the order of accepted moves. It links each physical arrival to its
 D03 through `run_id` and `transition_id`. The arrival's `occurred_at` is the

@@ -11,7 +11,7 @@ using ILogger = Serilog.ILogger;
 
 namespace Dungeon.Application.Features.EncounterUseCase.ResolveEncounter;
 
-/// <returns>The run status after the fight: "active", "won" or "lost".</returns>
+/// <returns>The current run status, including "abandoned" for a late report.</returns>
 public sealed class ResolveEncounterCommandHandler(
     IDungeonRunRepository repository,
     IDungeonProvider dungeonProvider,

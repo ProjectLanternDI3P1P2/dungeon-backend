@@ -577,11 +577,18 @@ public sealed class DungeonRun
         DateTimeOffset? startedAt = null,
         bool verified = false,
         bool? simulated = null
-    ) => RequireEncounter(encounterId).CombatStarted(combatId, startedAt, verified, simulated);
+    )
+    {
+        if (Status == DungeonRunStatus.Active)
+            RequireEncounter(encounterId).CombatStarted(combatId, startedAt, verified, simulated);
+    }
 
     /// <summary>Combat could not be reached: the encounter waits for a retry, the party stays blocked.</summary>
-    public void MarkEncounterCombatUnavailable(Guid encounterId) =>
-        RequireEncounter(encounterId).CombatUnavailable();
+    public void MarkEncounterCombatUnavailable(Guid encounterId)
+    {
+        if (Status == DungeonRunStatus.Active)
+            RequireEncounter(encounterId).CombatUnavailable();
+    }
 
     /// <summary>
     /// Applies the outcome Combat reported. Won: the pack dies (the boss is defeated for a
@@ -589,7 +596,7 @@ public sealed class DungeonRun
     /// and rest on their next turn. The heroes keep the hit points and mana they ended with.
     /// Reporting the same fight twice changes nothing.
     /// </summary>
-    /// <returns>The newly settled encounter, or null for a duplicate report.</returns>
+    /// <returns>The newly settled encounter, or null for a duplicate or closed run.</returns>
     public RunEncounter? ResolveEncounter(
         Guid encounterId,
         Guid combatId,
@@ -612,10 +619,12 @@ public sealed class DungeonRun
             );
         }
 
-        if (encounter.Status == EncounterStatus.Resolved)
+        // The run lock orders acceptance and abandonment. Previously accepted D04
+        // messages remain in the outbox, but a closed run cannot admit a new one.
+        if (encounter.Status == EncounterStatus.Resolved || Status != DungeonRunStatus.Active)
             return null;
 
-        if (startedAt.HasValue || simulated.HasValue)
+        if (startedAt.HasValue || simulated.HasValue || encounter.IsSimulated.HasValue)
         {
             var living = _participants.Where(p => !p.IsGhost).Select(p => p.HeroId).ToHashSet();
             var pack = encounter.MobElementIds.ToHashSet();
