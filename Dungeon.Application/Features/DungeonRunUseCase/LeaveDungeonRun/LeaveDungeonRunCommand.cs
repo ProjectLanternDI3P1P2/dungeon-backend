@@ -1,4 +1,5 @@
 using Dungeon.Application.Abstractions;
+using Dungeon.Application.Statistics;
 using Dungeon.Domain.Entities;
 using Dungeon.Domain.Enums;
 using Dungeon.Domain.Repositories;
@@ -31,7 +32,7 @@ public sealed class LeaveDungeonRunCommandHandler(IDungeonRunRepository reposito
         var leftAt = new DateTimeOffset(now - now % TimeSpan.TicksPerMicrosecond, TimeSpan.Zero);
         bool left = run.Leave(request.PlayerId, leftAt);
         if (DungeonRunEndedMessage.WhenEnded(previousStatus, run, leftAt, []) is { } ended)
-            repository.AddOutboxMessage(ended);
+            await ExplorationClosure.StoreAsync(repository, run, ended, cancellationToken);
 
         var departure = run.Departures.FirstOrDefault(d => d.PlayerId == request.PlayerId);
         return new LeaveDungeonRunResult(left, left ? departure?.LeftAt : null);

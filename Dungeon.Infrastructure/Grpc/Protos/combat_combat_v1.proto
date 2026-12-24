@@ -45,6 +45,7 @@ message CreateCombatRequest {
   // RFC 4122 textual UUIDs of the players of the run whose hero is knocked out, owned by
   // Player. They may join the combat to watch it, never act in it.
   repeated string spectator_player_ids = 11;
+  optional string room_key = 12;
 }
 
 message EncounterParticipant {

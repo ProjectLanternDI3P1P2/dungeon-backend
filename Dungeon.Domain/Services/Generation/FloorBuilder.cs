@@ -82,7 +82,8 @@ internal static class FloorBuilder
                 ),
                 room.Depth,
                 room.Connections.Order().ToArray(),
-                room.Template.EasterEgg
+                room.Template.EasterEgg,
+                room.Template.Name
             ))
             .ToList();
 

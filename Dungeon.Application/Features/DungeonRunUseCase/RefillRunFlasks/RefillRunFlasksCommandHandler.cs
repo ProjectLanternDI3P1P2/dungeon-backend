@@ -34,6 +34,12 @@ public sealed class RefillRunFlasksCommandHandler(
             return;
         }
 
-        await rewardClient.RefillRunFlasksAsync(hero.HeroId, run!.Id, classCode, cancellationToken);
+        await rewardClient.RefillRunFlasksAsync(
+            hero.HeroId,
+            run!.Id,
+            classCode,
+            request.PlayerId,
+            cancellationToken
+        );
     }
 }

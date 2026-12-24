@@ -38,7 +38,7 @@ public sealed class EncounterCombatStarter(
             run.Id,
             run.GameSessionId,
             encounter.Floor + 1,
-            encounter.RoomId ?? 0,
+            encounter.RoomId,
             encounter.Trigger == EncounterTrigger.Boss,
             [
                 // Every living hero fights, wherever it stands; a ghost only watches.

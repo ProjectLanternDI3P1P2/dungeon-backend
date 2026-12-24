@@ -1,0 +1,442 @@
+using System.Text.Json;
+using Dungeon.Application.Features.DungeonRunUseCase.AbandonDungeonRun;
+using Dungeon.Application.Features.DungeonRunUseCase.CloseGate;
+using Dungeon.Application.Features.DungeonRunUseCase.CreateDungeonRun;
+using Dungeon.Application.Features.DungeonRunUseCase.DrinkPotion;
+using Dungeon.Application.Features.DungeonRunUseCase.MoveHero;
+using Dungeon.Application.Features.DungeonRunUseCase.OpenChest;
+using Dungeon.Application.Features.EncounterUseCase.ResolveEncounter;
+using Dungeon.Application.Models;
+using Dungeon.Application.Ports;
+using Dungeon.Application.Statistics;
+using Dungeon.Domain.Entities;
+using Dungeon.Domain.Enums;
+using Dungeon.Domain.Mobs;
+using Dungeon.Domain.Repositories;
+using Dungeon.Domain.Services;
+using Dungeon.Domain.Services.Generation;
+using Dungeon.Domain.ValueObjects;
+using Dungeon.Test.TestSupport;
+using FluentAssertions;
+using Moq;
+using Serilog.Core;
+
+namespace Dungeon.Test.Features.Statistics;
+
+public sealed class ExplorationEvidenceTests
+{
+    private readonly CancellationToken token = TestContext.Current.CancellationToken;
+    private readonly Mock<IDungeonRunRepository> store = new();
+    private readonly Mock<IDungeonProvider> maps = new();
+    private readonly Mock<IClock> clock = new();
+    private readonly List<OutboxMessage> outbox = [];
+    private readonly List<string> observations = [];
+    private readonly PartyMember lead = new(Guid.NewGuid(), Guid.NewGuid());
+    private readonly PartyMember second = new(Guid.NewGuid(), Guid.NewGuid());
+    private readonly MoveHeroCommandHandler move;
+    private DungeonRun run = null!;
+    private DateTimeOffset now = DateTimeOffset.UnixEpoch;
+
+    public ExplorationEvidenceTests()
+    {
+        clock.SetupGet(c => c.UtcNow).Returns(() => now);
+        store
+            .Setup(r => r.Record(It.IsAny<RunObservation>()))
+            .Callback<RunObservation>(row => observations.Add(row.Data));
+        store
+            .Setup(r => r.FindHeroesInActiveRunAsync(It.IsAny<IReadOnlyCollection<Guid>>(), token))
+            .ReturnsAsync(Array.Empty<Guid>());
+        store
+            .Setup(r => r.ReadObservationsAsync(It.IsAny<Guid>(), token))
+            .ReturnsAsync(observations);
+        store
+            .Setup(r => r.AddOutboxMessage(It.IsAny<OutboxMessage>()))
+            .Callback<OutboxMessage>(outbox.Add);
+        store
+            .Setup(r => r.AddAsync(It.IsAny<DungeonRun>(), token))
+            .Callback<DungeonRun, CancellationToken>((value, _) => run = value)
+            .Returns(Task.CompletedTask);
+        store.Setup(r => r.GetByIdAsync(It.IsAny<Guid>(), token)).ReturnsAsync(() => run);
+        var accepted = new HashSet<Guid>();
+        store
+            .Setup(r => r.TryRegisterCommandAsync(It.IsAny<DungeonCommandReceipt>(), token))
+            .ReturnsAsync(
+                (DungeonCommandReceipt receipt, CancellationToken _) =>
+                    accepted.Add(receipt.CommandId)
+            );
+        move = new MoveHeroCommandHandler(
+            store.Object,
+            maps.Object,
+            MobRules.Default,
+            EncounterRules.Stub,
+            clock.Object,
+            Logger.None
+        );
+    }
+
+    private async Task Start()
+    {
+        var seed = DungeonTestData.ReferenceSeed;
+        var map = new GeneratedDungeon(
+            seed,
+            DungeonGenerator.CurrentVersion,
+            DungeonSettings.Default,
+            Enumerable.Range(0, 4).Select(Floor).ToArray()
+        );
+        maps.Setup(x => x.Get(seed, map.Settings, map.GeneratorVersion)).Returns(map);
+        var handler = new CreateDungeonRunCommandHandler(
+            store.Object,
+            maps.Object,
+            Mock.Of<ISeedGenerator>(),
+            map.Settings,
+            clock.Object
+        );
+        await handler.Handle(
+            new CreateDungeonRunCommand(
+                Guid.NewGuid(),
+                Guid.NewGuid(),
+                seed.ToString(),
+                [lead, second],
+                lead.PlayerId,
+                lead.PlayerId
+            ),
+            token
+        );
+    }
+
+    // Entrance, chest, boss, gate, wall, unreachable room with a second chest.
+    private static DungeonFloor Floor(int index)
+    {
+        Room RoomAt(int id, int x, RoomType type) =>
+            new(
+                id,
+                type,
+                new RoomLayout(
+                    new Position(x, 0),
+                    new RoomBounds(x, 0, id == 1 ? 2 : 1, 1),
+                    new Position(x, 0)
+                ),
+                1,
+                [],
+                templateId: $"template-{id}"
+            );
+        return new DungeonFloor(
+            index,
+            index == 3,
+            new GridSize(6, 1),
+            [
+                CellType.Floor,
+                CellType.Floor,
+                CellType.Floor,
+                CellType.Gate,
+                CellType.Wall,
+                CellType.Floor,
+            ],
+            [
+                RoomAt(0, 0, RoomType.Start),
+                RoomAt(1, 1, RoomType.Boss),
+                RoomAt(2, 5, RoomType.Treasure),
+            ],
+            [
+                new DungeonElement(Guid.NewGuid(), ElementType.Item, new Position(1, 0), 1),
+                new DungeonElement(Guid.NewGuid(), ElementType.Boss, new Position(2, 0), 1),
+                new DungeonElement(Guid.NewGuid(), ElementType.Item, new Position(5, 0), 2),
+            ],
+            new Position(0, 0)
+        );
+    }
+
+    private Task<bool> Step(Guid? player = null, string direction = "east") =>
+        move.Handle(
+            new MoveHeroCommand(run.Id, direction, Guid.NewGuid(), player ?? lead.PlayerId),
+            token
+        );
+
+    private async Task<Guid> DefeatBoss(bool knockout)
+    {
+        await Step();
+        await Step();
+        var encounter = run.OpenEncounter!;
+        List<HeroFinalState> participants = [new HeroFinalState(lead.HeroId, 70, 51, false)];
+        if (!run.Participants.Single(p => p.HeroId == second.HeroId).IsGhost)
+            participants.Add(new HeroFinalState(second.HeroId, knockout ? 0 : 65, 5, knockout));
+        var report = new ResolveEncounterCommand(
+            run.Id,
+            encounter.Id,
+            Guid.NewGuid(),
+            EncounterOutcome.Won,
+            participants,
+            [],
+            now
+        );
+        var handler = new ResolveEncounterCommandHandler(
+            store.Object,
+            maps.Object,
+            clock.Object,
+            Logger.None
+        );
+        await handler.Handle(report, token);
+        await handler.Handle(report, token);
+        return report.CombatId;
+    }
+
+    private async Task<JsonElement[]> Finish()
+    {
+        var handler = new AbandonDungeonRunCommandHandler(store.Object, clock.Object);
+        var abandon = new AbandonDungeonRunCommand(run.GameSessionId, run.Id);
+        await handler.Handle(abandon, token);
+        await handler.Handle(abandon, token);
+        var batches = outbox.Where(m => m.RoutingKey == "dungeon.evidence-batch.v1").ToArray();
+        var records = batches
+            .SelectMany(m =>
+                JsonSerializer.Deserialize<JsonElement[]>(
+                    ExplorationEnvelope.Parser.ParseFrom(m.Body).EvidenceBatch.RecordsJson
+                )!
+            )
+            .ToArray();
+        var closure = records.Single(r => Code(r) == "D14");
+        foreach (var stream in closure.GetProperty("streams").EnumerateArray())
+        {
+            var actual = records
+                .Where(r => Code(r) == stream.GetProperty("kind").GetString())
+                .ToArray();
+            stream.GetProperty("count").GetInt32().Should().Be(actual.Length);
+            stream.GetProperty("last_seq").GetInt32().Should().Be(actual.Length);
+            actual
+                .Select(e => e.GetProperty("stream_seq").GetInt32())
+                .Should()
+                .Equal(Enumerable.Range(1, actual.Length));
+        }
+        return records;
+    }
+
+    private static string Code(JsonElement row) => row.GetProperty("event").GetString()!;
+
+    [Fact]
+    public async Task PartyRun_PreservesPhysicalVisitsCombatAndClippedEffects()
+    {
+        await Start();
+        Guid combat = await DefeatBoss(knockout: true);
+        var actor = new Mock<IPlayerIdentityClient>();
+        actor.Setup(a => a.ResolvePlayerIdAsync("lead", token)).ReturnsAsync(lead.PlayerId);
+        var rewards = new Mock<IRewardClient>();
+        var chest = maps
+            .Object.Get(run.Seed, run.Settings, run.GeneratorVersion)
+            .Floors[0]
+            .Elements[0];
+        Guid rewardId = Guid.NewGuid();
+        rewards
+            .Setup(r =>
+                r.GenerateChestLootAsync(
+                    ChestRewardCause.For(run.Id, 0, chest.Id),
+                    run.Id,
+                    chest.Id,
+                    1,
+                    "NORMAL",
+                    lead,
+                    token
+                )
+            )
+            .ReturnsAsync(
+                new ChestLoot(rewardId, run.Id, chest.Id, 1, "NORMAL", false, [], lead.HeroId)
+            );
+        var open = new OpenChestCommandHandler(
+            store.Object,
+            maps.Object,
+            clock.Object,
+            rewards.Object,
+            actor.Object
+        );
+        var command = new OpenChestCommand(run.Id, chest.Id, Guid.NewGuid(), "lead");
+        await open.Handle(command, token);
+        await open.Handle(command, token);
+
+        var use = new DrinkPotionCommand(run.Id, Guid.NewGuid(), "lead", Guid.NewGuid());
+        var maximums = new Mock<IHeroMaximumsClient>();
+        maximums
+            .Setup(m => m.GetMaximumsAsync(lead.HeroId, token))
+            .ReturnsAsync(new HeroMaximums(80, 60));
+        rewards
+            .Setup(r =>
+                r.UseRunConsumableAsync(
+                    lead.HeroId,
+                    use.ItemInstanceId,
+                    new ConsumableUse(run.Id, use.CommandId, lead.PlayerId),
+                    It.IsAny<IReadOnlyCollection<PotionEffectKind>>(),
+                    token
+                )
+            )
+            .ReturnsAsync(
+                new ConsumedPotion(
+                    [
+                        new PotionEffect(PotionEffectKind.RestoreHp, false, 40),
+                        new PotionEffect(PotionEffectKind.RestoreMana, false, 30),
+                    ],
+                    now.AddSeconds(-1)
+                )
+            );
+        var drink = new DrinkPotionCommandHandler(
+            store.Object,
+            actor.Object,
+            maximums.Object,
+            rewards.Object,
+            clock.Object
+        );
+        await drink.Handle(use, token);
+        (await drink.Handle(use, token)).Should().BeFalse();
+
+        await Step(second.PlayerId);
+        await Step();
+        await Step();
+        var rows = await Finish();
+        var layout = rows.First(r => Code(r) == "D06");
+        layout.GetProperty("rooms")[2].GetProperty("accessible").GetBoolean().Should().BeFalse();
+        layout.GetProperty("chests")[1].GetProperty("accessible").GetBoolean().Should().BeFalse();
+        var opened = rows.Single(r => Code(r) == "D05");
+        opened.GetProperty("opener_hero_id").GetGuid().Should().Be(lead.HeroId);
+        opened.GetProperty("reward_id").GetGuid().Should().Be(rewardId);
+        opened.GetProperty("floor_number").GetInt32().Should().Be(1);
+        rows.Single(r => Code(r) == "D09")
+            .GetProperty("guardian_role")
+            .GetString()
+            .Should()
+            .Be("floor");
+        var effects = rows.Where(r => Code(r) == "D11").ToArray();
+        effects.Should().HaveCount(2);
+        effects[0].GetProperty("debited_at").GetDateTimeOffset().Should().Be(now.AddSeconds(-1));
+        effects.Should().OnlyContain(e => e.GetProperty("use_id").GetGuid() == use.CommandId);
+        effects[0].GetProperty("hp_after").GetInt32().Should().Be(80);
+        effects[1].GetProperty("mana_after").GetInt32().Should().Be(60);
+        var movements = rows.Where(r => Code(r) == "D08").ToArray();
+        movements
+            .Single(m => m.GetProperty("hero_id").GetGuid() == lead.HeroId)
+            .GetProperty("steps")
+            .GetArrayLength()
+            .Should()
+            .Be(3);
+        movements
+            .Single(m => m.GetProperty("hero_id").GetGuid() == second.HeroId)
+            .GetProperty("steps")[0]
+            .GetProperty("kind")
+            .GetString()
+            .Should()
+            .Be("ghost");
+        var transition = rows.Single(r => Code(r) == "D03");
+        transition.GetProperty("from_floor_number").GetInt32().Should().Be(1);
+        transition.GetProperty("to_floor_number").GetInt32().Should().Be(2);
+        transition
+            .GetProperty("participants")
+            .EnumerateArray()
+            .Count(p => p.GetProperty("is_ghost").GetBoolean())
+            .Should()
+            .Be(1);
+        var closure = rows.Single(r => Code(r) == "D14");
+        closure.GetProperty("complete").GetBoolean().Should().BeTrue();
+        closure.GetProperty("expected_combat_ids")[0].GetGuid().Should().Be(combat);
+    }
+
+    [Fact]
+    public async Task FourGuardians_OnlyTheLastIsFinalAndAllAcceptedCombatsAreExpected()
+    {
+        await Start();
+        var combats = new List<Guid>();
+        for (int floor = 1; floor <= 4; floor++)
+        {
+            combats.Add(await DefeatBoss(knockout: true));
+            if (floor == 4)
+                break;
+            await Step();
+            await Step();
+        }
+
+        var rows = await Finish();
+        run.Status.Should().Be(DungeonRunStatus.Won);
+        rows.Where(r => Code(r) == "D09")
+            .Select(r => r.GetProperty("guardian_role").GetString())
+            .Should()
+            .Equal("floor", "floor", "floor", "final");
+        var summary = rows.Single(r => Code(r) == "D14");
+        summary
+            .GetProperty("expected_combat_ids")
+            .EnumerateArray()
+            .Select(c => c.GetGuid())
+            .Should()
+            .Equal(combats);
+        summary.GetProperty("complete").GetBoolean().Should().BeTrue();
+        rows.Where(r => Code(r) == "D03")
+            .Select(r => r.GetProperty("transition_seq").GetInt32())
+            .Should()
+            .Equal(1, 2, 3);
+        rows.Where(r => Code(r) == "D08")
+            .SelectMany(r => r.GetProperty("steps").EnumerateArray())
+            .Select(s => s.GetProperty("seq").GetInt32())
+            .Should()
+            .Equal(Enumerable.Range(1, 10));
+    }
+
+    [Fact]
+    public async Task AbandonWithUnsettledEncounter_LeavesCombatCoverageIncomplete()
+    {
+        await Start();
+        await Step();
+        await Step();
+        var rows = await Finish();
+        var summary = rows.Single(r => Code(r) == "D14");
+        summary.GetProperty("expected_combat_ids").GetArrayLength().Should().Be(0);
+        summary.GetProperty("complete").GetBoolean().Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task GateDeadline_RecordsOneTransitionAndNoArtificialMovement(bool timer)
+    {
+        await Start();
+        await DefeatBoss(knockout: false);
+        await Step();
+        await Step();
+        now += DungeonRun.GateWait;
+        if (timer)
+            await new CloseGateCommandHandler(store.Object, maps.Object, clock.Object).Handle(
+                new CloseGateCommand(run.Id),
+                token
+            );
+        else
+            await Step(second.PlayerId);
+        var rows = await Finish();
+        rows.Count(r => Code(r) == "D03").Should().Be(1);
+        rows.Count(r => Code(r) == "D07" && r.GetProperty("entry_kind").GetString() == "gate")
+            .Should()
+            .Be(2);
+        rows.Single(r => Code(r) == "D08")
+            .GetProperty("hero_id")
+            .GetGuid()
+            .Should()
+            .Be(lead.HeroId);
+    }
+
+    [Fact]
+    public async Task LongExploration_ChunksStepsAndMessagesWithoutResettingHeroSequences()
+    {
+        await Start();
+        for (int i = 0; i < 800; i++)
+        {
+            await Step();
+            await Step(direction: "west");
+        }
+
+        var rows = await Finish();
+        outbox.Count(m => m.RoutingKey == "dungeon.evidence-batch.v1").Should().BeGreaterThan(1);
+        var steps = rows.Where(r => Code(r) == "D08")
+            .SelectMany(r => r.GetProperty("steps").EnumerateArray());
+        steps
+            .Select(s => s.GetProperty("seq").GetInt32())
+            .Should()
+            .Equal(Enumerable.Range(1, 1600));
+        rows.Where(r => Code(r) == "D07")
+            .Select(r => r.GetProperty("movement_seq").GetInt32())
+            .Max()
+            .Should()
+            .Be(1600);
+    }
+}

@@ -273,6 +273,45 @@ same combat end timestamp, with acceptance time as a fallback for older
 versions of Combat. Anonymous runs lack the ownership data needed for
 progression and continue to skip these publications.
 
+### Exploration evidence
+
+Deploy the `StoreExplorationEvidence` migration and bind Leaderboard's queue to
+`dungeon.events` with `dungeon.evidence-batch.v1` before enabling the new
+producer. Started runs now include `floor_count` and `room_count`. No client
+needs a new package at deployment. The local
+[Protobuf additions](Dungeon.Application/Statistics/dungeon_statistics_v1.proto)
+supply fields absent from the pinned contracts.
+
+For parties with owners, each successful action appends observations to
+`DungeonRunObservations` in the same transaction. The per-run lock orders
+commands. The terminal transaction writes the run end and the evidence to
+the existing outbox. The journal stays separate from the graph loaded for
+every step. The closure currently reads one run's journal into memory.
+
+Each collection envelope carries an `EvidenceBatch` with `records_json` and
+the run ID. Its hero and player identify a member for indexing. Attribute
+actions using the records themselves. Deduplicate deliveries by message ID
+and records by run, event and `stream_seq`. A run may span several envelopes.
+Reconcile D14 against the complete set of records before awarding a success
+that requires the absence of an action. A missing stream or incomplete
+closure leaves the affected calculation pending.
+
+| Event | Interpretation |
+| --- | --- |
+| D03 | An applied floor change, including the gate timer. The frozen participants include ghosts. The start event supplies the initial floor. |
+| D05 | An approved chest opening names the active opener, the chest, the Reward command and the generated loot. A grant requires separate Reward confirmation. Keep the existing chest integration message out of these counts. |
+| D06 | At startup each floor records its room templates and chests. A reachability walk from the entrance uses legal neighbouring tiles and the chest interaction range. Exclude inaccessible targets from completion totals. |
+| D07 | Physical room entry, including each initial spawn and gate arrival. Ghost visits never uncover rooms. A spawn before the first step has movement sequence zero. |
+| D08 | Actual displacements grouped by hero and floor in blocks of up to 128 steps. Individual step sequences continue across floors. Contacts without displacement produce no step. Forced arrivals at a gate deadline produce no walk. |
+| D09 | The initiating hero issued the move that triggered the encounter. Join to Combat by encounter ID. The guardian role is `none`, `floor` or `final`. |
+| D11 | One before/after record per applied potion effect. Join to the Reward debit by run and `use_id` (the command ID). A potion may have multiple effects. `occurred_at` is the application and optional `debited_at` the original debit. Potions are currently the only source of resource changes outside combat. |
+| D14 | Expected accepted combat IDs and each stream's revision, record count and bounds. An explicit empty stream has count and last sequence zero. Unknown historical observations and abandoned unresolved encounters cannot certify complete coverage. |
+
+Use one-based floor numbers. Room keys such as `f2/r0` identify a room within
+one run. `f2/corridor` distinguishes a contact outside rooms from room zero.
+The existing numeric Combat field is unchanged. Current gameplay only permits
+descending. The evidence records the actual previous and next floors.
+
 ## Branching flow
 
 ```text

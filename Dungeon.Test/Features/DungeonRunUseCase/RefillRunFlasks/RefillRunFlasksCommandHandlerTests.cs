@@ -38,11 +38,21 @@ public sealed class RefillRunFlasksCommandHandlerTests
         DungeonRun run = PartyRun();
 
         // Act
-        await _handler.Handle(new RefillRunFlasksCommand(run.Id, PlayerId), default);
+        await _handler.Handle(
+            new RefillRunFlasksCommand(run.Id, PlayerId),
+            TestContext.Current.CancellationToken
+        );
 
         // Assert
         _rewards.Verify(
-            x => x.RefillRunFlasksAsync(HeroId, run.Id, "mage", It.IsAny<CancellationToken>()),
+            x =>
+                x.RefillRunFlasksAsync(
+                    HeroId,
+                    run.Id,
+                    "mage",
+                    PlayerId,
+                    It.IsAny<CancellationToken>()
+                ),
             Times.Once
         );
     }
@@ -60,10 +70,22 @@ public sealed class RefillRunFlasksCommandHandlerTests
             .ReturnsAsync((HeroAppearance?)null);
 
         // Act
-        await _handler.Handle(new RefillRunFlasksCommand(other.Id, Guid.NewGuid()), default);
-        await _handler.Handle(new RefillRunFlasksCommand(over.Id, PlayerId), default);
-        await _handler.Handle(new RefillRunFlasksCommand(unknownClass.Id, PlayerId), default);
-        await _handler.Handle(new RefillRunFlasksCommand(Guid.NewGuid(), PlayerId), default);
+        await _handler.Handle(
+            new RefillRunFlasksCommand(other.Id, Guid.NewGuid()),
+            TestContext.Current.CancellationToken
+        );
+        await _handler.Handle(
+            new RefillRunFlasksCommand(over.Id, PlayerId),
+            TestContext.Current.CancellationToken
+        );
+        await _handler.Handle(
+            new RefillRunFlasksCommand(unknownClass.Id, PlayerId),
+            TestContext.Current.CancellationToken
+        );
+        await _handler.Handle(
+            new RefillRunFlasksCommand(Guid.NewGuid(), PlayerId),
+            TestContext.Current.CancellationToken
+        );
 
         // Assert
         _rewards.VerifyNoOtherCalls();

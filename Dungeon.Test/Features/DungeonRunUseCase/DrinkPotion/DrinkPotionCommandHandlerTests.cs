@@ -5,6 +5,7 @@ using Dungeon.Domain.Enums;
 using Dungeon.Domain.Exceptions;
 using Dungeon.Domain.Mobs;
 using Dungeon.Domain.Repositories;
+using Dungeon.Domain.Services;
 using Dungeon.Domain.ValueObjects;
 using Dungeon.Test.TestSupport;
 using FluentAssertions;
@@ -46,7 +47,8 @@ public sealed class DrinkPotionCommandHandlerTests
             _repository.Object,
             _identity.Object,
             _maximums.Object,
-            _rewards.Object
+            _rewards.Object,
+            Mock.Of<IClock>(c => c.UtcNow == DateTimeOffset.UnixEpoch)
         );
     }
 
@@ -61,12 +63,14 @@ public sealed class DrinkPotionCommandHandlerTests
                 x.UseRunConsumableAsync(
                     HeroId,
                     PotionId,
-                    $"{run.Id}:{command.CommandId}",
+                    new ConsumableUse(run.Id, command.CommandId, PlayerId),
                     new[] { PotionEffectKind.RestoreHp },
                     It.IsAny<CancellationToken>()
                 )
             )
-            .ReturnsAsync([new PotionEffect(PotionEffectKind.RestoreHp, true, 25)]);
+            .ReturnsAsync(
+                new ConsumedPotion([new PotionEffect(PotionEffectKind.RestoreHp, true, 25)])
+            );
 
         // Act
         bool applied = await _handler.Handle(command, TestContext.Current.CancellationToken);

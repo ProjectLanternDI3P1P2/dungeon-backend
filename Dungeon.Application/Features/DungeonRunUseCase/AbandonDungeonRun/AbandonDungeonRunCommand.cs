@@ -1,4 +1,5 @@
 using Dungeon.Application.Abstractions;
+using Dungeon.Application.Statistics;
 using Dungeon.Domain.Entities;
 using Dungeon.Domain.Enums;
 using Dungeon.Domain.Repositories;
@@ -25,7 +26,7 @@ public sealed class AbandonDungeonRunCommandHandler(IDungeonRunRepository reposi
         DungeonRunStatus previousStatus = run.Status;
         run.Abandon();
         if (DungeonRunEndedMessage.WhenEnded(previousStatus, run, clock.UtcNow, []) is { } ended)
-            repository.AddOutboxMessage(ended);
+            await ExplorationClosure.StoreAsync(repository, run, ended, cancellationToken);
 
         return run.Status == DungeonRunStatus.Abandoned;
     }

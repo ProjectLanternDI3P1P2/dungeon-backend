@@ -1,5 +1,6 @@
 using Dungeon.Application.Models;
 using Dungeon.Application.Ports;
+using Dungeon.Application.Statistics;
 using Dungeon.Domain.Entities;
 using Dungeon.Domain.Enums;
 using Dungeon.Domain.Mobs;
@@ -55,10 +56,13 @@ public sealed class MoveHeroCommandHandler(
 
         GeneratedDungeon dungeon = dungeonProvider.Get(run);
         DateTimeOffset now = clock.UtcNow;
+        var journal = new ExplorationJournal(dungeonRunRepository, run, now);
+        int floorBefore = run.CurrentFloor;
         // The gate countdown ran out before this step: the party goes down, and the step, meant
         // for the floor above, is not played. The client sees the new floor and moves again.
         if (run.ApplyGateDeadline(now, dungeon))
         {
+            journal.Transition(floorBefore, dungeon.Floors[run.CurrentFloor]);
             return true;
         }
 
@@ -66,11 +70,20 @@ public sealed class MoveHeroCommandHandler(
         // outside the floor raise InvalidMoveException (409) and leave the run untouched.
         // Then the mobs of the floor take their turn.
         // In Combat mode a contact opens an encounter instead (started in Combat after commit).
-        int floorBefore = run.CurrentFloor;
-        int? roomBefore = RoomOfHero(run, dungeon, request.PlayerId);
+        RunParticipant? hero = run.ActingHero(request.PlayerId);
+        var from = hero?.Position ?? run.HeroPosition;
+        var floor = dungeon.Floors[floorBefore];
+        int? roomBefore = floor.GetRoomId(from);
         run.MoveHero(direction, dungeon, mobRules, encounterRules, request.PlayerId, now);
 
-        int? roomAfter = RoomOfHero(run, dungeon, request.PlayerId);
+        if (hero?.PlayerId is not null)
+            journal.Move(request, floor, hero, from, from.Step(direction));
+        if (run.CurrentFloor != floorBefore)
+            journal.Transition(floorBefore, dungeon.Floors[run.CurrentFloor]);
+
+        int? roomAfter = dungeon
+            .Floors[run.CurrentFloor]
+            .GetRoomId(hero?.Position ?? run.HeroPosition);
         if (roomAfter is int room && (roomAfter != roomBefore || run.CurrentFloor != floorBefore))
         {
             logger.Information(
@@ -82,14 +95,5 @@ public sealed class MoveHeroCommandHandler(
         }
 
         return true;
-    }
-
-    private static int? RoomOfHero(DungeonRun run, GeneratedDungeon dungeon, Guid? playerId)
-    {
-        Position position = playerId is Guid player
-            ? run.Participants.FirstOrDefault(hero => hero.PlayerId == player)?.Position
-                ?? run.HeroPosition
-            : run.HeroPosition;
-        return dungeon.Floors[run.CurrentFloor].GetRoomId(position);
     }
 }

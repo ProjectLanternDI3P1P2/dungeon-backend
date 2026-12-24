@@ -20,13 +20,16 @@ public sealed record CombatEncounterRequest(
     Guid RunId,
     Guid GameSessionId,
     int Floor,
-    int RoomId,
+    int? RoomId,
     bool IsBoss,
     IReadOnlyList<CombatEncounterHero> Heroes,
     IReadOnlyList<CombatEncounterMonster> Monsters,
     int DungeonLevel,
     IReadOnlyList<Guid> SpectatorPlayerIds
-);
+)
+{
+    public string RoomKey => Statistics.ExplorationJournal.RoomKey(Floor, RoomId);
+}
 
 /// <param name="PlayerId">Player who owns the hero; Combat lets only that player act with it.</param>
 public sealed record CombatEncounterHero(
