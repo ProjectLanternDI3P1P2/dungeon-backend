@@ -160,7 +160,7 @@ public class MobTurnCharacterizationTests
             log.Append(
                 $"t{run.Turn} f{run.CurrentFloor} h{run.HeroPosition} rooms[{string.Join(',', run.DiscoveredRoomIds)}]\n"
             );
-            foreach (RunMob mob in run.Mobs)
+            foreach (RunMob mob in run.MobsInOrder())
             {
                 seen.Note(mob, before);
                 log.Append(
@@ -183,8 +183,8 @@ public class MobTurnCharacterizationTests
         if (hunt && roll % 2 == 0)
         {
             DungeonFloor floor = dungeon.Floors[run.CurrentFloor];
-            Position? target = run
-                .Mobs.Where(mob => mob.IsActive)
+            Position? target = run.MobsInOrder()
+                .Where(mob => mob.IsActive)
                 .Select(mob => mob.Position)
                 .OrderBy(position => position.DistanceTo(run.HeroPosition))
                 .ThenBy(position => position.Y)

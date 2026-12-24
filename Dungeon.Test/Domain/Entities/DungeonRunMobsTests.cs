@@ -23,7 +23,8 @@ public class DungeonRunMobsTests
         DungeonRun run = DungeonRun.Start(Guid.NewGuid(), Guid.NewGuid(), dungeon, Now);
 
         // Assert
-        run.Mobs.Select(mob => (mob.ElementId, mob.Kind, mob.Position, mob.HomeRoomId))
+        run.MobsInOrder()
+            .Select(mob => (mob.ElementId, mob.Kind, mob.Position, mob.HomeRoomId))
             .Should()
             .Equal(
                 floor
@@ -33,7 +34,7 @@ public class DungeonRunMobsTests
                         (element.Id, element.Kind!.Value, element.Position, element.RoomId)
                     )
             );
-        run.Mobs.Should().OnlyContain(mob => mob.IsActive && !mob.IsAggro);
+        run.MobsInOrder().Should().OnlyContain(mob => mob.IsActive && !mob.IsAggro);
     }
 
     [Fact]
@@ -67,7 +68,8 @@ public class DungeonRunMobsTests
 
         // Assert
         run.CurrentFloor.Should().Be(1);
-        run.Mobs.Select(mob => mob.ElementId)
+        run.MobsInOrder()
+            .Select(mob => mob.ElementId)
             .Should()
             .Equal(
                 dungeon
@@ -76,7 +78,7 @@ public class DungeonRunMobsTests
                     .OrderBy(element => element.Id)
                     .Select(element => element.Id)
             );
-        run.Mobs.Should().OnlyContain(mob => mob.IsActive && !mob.IsAggro);
+        run.MobsInOrder().Should().OnlyContain(mob => mob.IsActive && !mob.IsAggro);
         run.DiscoveredRoomIds.Should().Equal(0);
     }
 }

@@ -111,9 +111,9 @@ public sealed class GetDungeonRunByIdResult
                 .GetElementsAt(run.HeroPosition)
                 .Select(DungeonElementResult.From)
                 .ToList(),
-            Mobs = run.Mobs.Where(mob => mob.IsActive).Select(MobResult.From).ToList(),
-            KilledMobs = run
-                .Mobs.Where(mob => !mob.IsActive && mob.KilledOnTurn == run.Turn)
+            Mobs = run.MobsInOrder().Where(mob => mob.IsActive).Select(MobResult.From).ToList(),
+            KilledMobs = run.MobsInOrder()
+                .Where(mob => !mob.IsActive && mob.KilledOnTurn == run.Turn)
                 .Select(MobResult.From)
                 .ToList(),
             DiscoveredRoomIds = [.. run.DiscoveredRoomIds],

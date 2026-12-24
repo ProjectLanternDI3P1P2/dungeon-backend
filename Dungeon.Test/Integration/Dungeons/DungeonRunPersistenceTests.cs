@@ -65,14 +65,14 @@ public sealed class DungeonRunPersistenceTests : IAsyncLifetime
         // Assert
         loaded.Should().NotBeNull();
         loaded!
-            .Mobs.Select(mob =>
-                (mob.ElementId, mob.Kind, mob.Position, mob.HomeRoomId, mob.IsActive)
-            )
+            .MobsInOrder()
+            .Select(mob => (mob.ElementId, mob.Kind, mob.Position, mob.HomeRoomId, mob.IsActive))
             .Should()
             .Equal(
-                run.Mobs.Select(mob =>
-                    (mob.ElementId, mob.Kind, mob.Position, mob.HomeRoomId, mob.IsActive)
-                )
+                run.MobsInOrder()
+                    .Select(mob =>
+                        (mob.ElementId, mob.Kind, mob.Position, mob.HomeRoomId, mob.IsActive)
+                    )
             );
         loaded.DiscoveredRoomIds.Should().Equal(run.DiscoveredRoomIds);
     }
@@ -103,7 +103,7 @@ public sealed class DungeonRunPersistenceTests : IAsyncLifetime
         );
 
         // Assert: it plays its current floor without mobs, it does not fail.
-        loaded!.Mobs.Should().BeEmpty();
+        loaded!.MobsInOrder().Should().BeEmpty();
     }
 
     [Fact]
@@ -159,9 +159,10 @@ public sealed class DungeonRunPersistenceTests : IAsyncLifetime
         )!;
         stored.Turn.Should().Be(1);
         stored
-            .Mobs.Select(mob => (mob.Position, mob.IsAggro))
+            .MobsInOrder()
+            .Select(mob => (mob.Position, mob.IsAggro))
             .Should()
-            .Equal(firstCopy.Mobs.Select(mob => (mob.Position, mob.IsAggro)));
+            .Equal(firstCopy.MobsInOrder().Select(mob => (mob.Position, mob.IsAggro)));
     }
 
     [Fact]
@@ -177,7 +178,8 @@ public sealed class DungeonRunPersistenceTests : IAsyncLifetime
         // Assert: the mobs act in this order, so a replay depends on it.
         stored.CurrentFloor.Should().Be(1);
         stored
-            .Mobs.Select(mob => mob.ElementId)
+            .MobsInOrder()
+            .Select(mob => mob.ElementId)
             .Should()
             .Equal(
                 dungeon
@@ -205,10 +207,12 @@ public sealed class DungeonRunPersistenceTests : IAsyncLifetime
         // Assert: UUIDs are unique per generated element, so floor changes never reuse rows;
         // every mob on the new floor starts with fresh state.
         stored
-            .Mobs.Should()
+            .MobsInOrder()
+            .Should()
             .OnlyContain(mob => spawns.Any(spawn => spawn.Id == mob.ElementId) && mob.Tick == 0);
         stored
-            .Mobs.Select(mob =>
+            .MobsInOrder()
+            .Select(mob =>
                 (
                     mob.ElementId,
                     mob.Kind,
@@ -278,7 +282,7 @@ public sealed class DungeonRunPersistenceTests : IAsyncLifetime
             loaded.DefeatFloorBoss(dungeon);
             Position gate = DungeonTestData.PositionsOf(floor, CellType.Gate).Single();
             DungeonTestData.WalkTo(loaded, dungeon, gate.Step(Direction.South));
-            above = loaded.Mobs;
+            above = loaded.MobsInOrder();
             loaded.MoveHero(Direction.North, dungeon, MobRules.Default);
             await context.SaveChangesAsync(cancellation);
         }

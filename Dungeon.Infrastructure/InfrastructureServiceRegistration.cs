@@ -58,7 +58,7 @@ public static class InfrastructureServiceRegistration
         DungeonSettings settings = new(options.RoomCount, options.FloorCount);
         ArgumentOutOfRangeException.ThrowIfNegative(options.EasterEggOneIn);
 
-        // TODO(tech-debt): the mob rules are read at every turn, not stored in the run — snapshot
+        // Known limit: the mob rules are read at every turn, not stored in the run — snapshot
         // them per run if a balance change must not touch the runs in progress.
         MobRules mobRules = (
             configuration.GetSection(MobOptions.SectionName).Get<MobOptions>() ?? new MobOptions()
