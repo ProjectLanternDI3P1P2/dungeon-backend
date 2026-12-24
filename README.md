@@ -221,6 +221,24 @@ joining an end received first, and treat conflicting terminal results for the
 same run as an inconsistency. Individual outcomes belong to the consumer's
 versioned scoring policy.
 
+Apply `TrackDungeonStatistics` before deployment. The start payload now
+includes dungeon level, generator version and ruleset version. When the
+Player request supplies a full roster, the start also includes the origin,
+matchmaking group when applicable and each hero's class, personal dungeon
+level and XP level. Join roster entries to actors by hero ID. Legacy calls
+omit that context. The first accepted start remains authoritative on retries.
+
+The [end extensions](Dungeon.Application/Statistics/dungeon_statistics_v1.proto)
+carry a coverage ID, start time, revision and one final state per original
+hero. Use `evidence` to distinguish `standing`, `ko` and `left`. A departure
+retains its persisted time even after the participant row disappears.
+`LeaveDungeonRun` returns the same time to Player on a successful retry.
+For a missing pre-migration departure, the state is `unknown` and
+`complete=false`. The optional terminal combat ID links the last accepted
+fight. Require complete evidence and zero departures before treating a sole
+survivor as the last hero standing. Completeness here covers final states
+only. It does not certify delivery of other streams.
+
 ### Combat XP and the fourth boss
 
 Player supplies the party maximum in `CreateDungeonRun.dungeon_level`.
@@ -234,7 +252,14 @@ The first accepted combat report atomically settles the encounter and writes
 one [CombatResolved](Dungeon.Contracts/Protos/combat_resolved_v1.proto) to the
 outbox. Reward consumes `dungeon.combat-resolved.v1` on the separate
 `dungeon.progression` topic exchange (`RabbitMq:ProgressionExchangeName`).
-Provision its durable queue and binding before enabling publication.
+Before enabling publication, bind independent durable queues for Reward,
+Combat and Leaderboard to the same exchange and routing key. The persisted
+`message_id` identifies the acceptance across all three deliveries.
+`encounter_id` and `resolution_seq` identify and order the encounter within
+the run. Each reported hero has an explicit `state_known` flag. When Combat
+supplies a time, `time_origin=combat` and `combat_ended_at` equals
+`occurred_at`. A legacy report uses `time_origin=acceptance` and leaves
+`combat_ended_at` unset.
 The event includes all reported heroes, including fallen ones. Progression
 checks presence at the original combat end time. The XP flow is independent
 of monster count, loot and the later outcome of the run.

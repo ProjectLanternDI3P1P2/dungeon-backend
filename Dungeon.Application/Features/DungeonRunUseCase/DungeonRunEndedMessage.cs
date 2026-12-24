@@ -1,6 +1,9 @@
+using Dungeon.Application.Statistics;
 using Dungeon.Domain.Entities;
 using Dungeon.Domain.Enums;
 using Dungeon.Domain.ValueObjects;
+using Google.Protobuf;
+using Google.Protobuf.WellKnownTypes;
 using Leaderboard.Contracts.Collection.V1;
 
 namespace Dungeon.Application.Features.DungeonRunUseCase;
@@ -21,7 +24,8 @@ internal static class DungeonRunEndedMessage
         DungeonRunStatus statusBefore,
         DungeonRun run,
         DateTimeOffset endedAt,
-        IReadOnlyList<HeroFinalState> combatants
+        IReadOnlyList<HeroFinalState> combatants,
+        Guid? terminalCombatId = null
     )
     {
         if (statusBefore != DungeonRunStatus.Active || run.Status == DungeonRunStatus.Active)
@@ -46,7 +50,46 @@ internal static class DungeonRunEndedMessage
             participants = participants.Where(member => survivors.Contains(member.HeroId));
         }
 
+        // The winners keep their existing meaning. Evidence covers the entire original party.
+        var evidence = new EndedFields
+        {
+            CompletionRevision = 1,
+            CoverageId = Guid.NewGuid().ToString("D"),
+            CoverageStart = Timestamp.FromDateTimeOffset(run.StartedAt),
+            Complete = true,
+        };
+        if (terminalCombatId is { } combatId)
+            evidence.TerminalCombatId = combatId.ToString("D");
+
+        foreach (Guid heroId in run.HeroIds)
+        {
+            var hero = new FinalHero { HeroId = heroId.ToString("D") };
+            if (run.Departures.SingleOrDefault(d => d.HeroId == heroId) is { } departure)
+            {
+                hero.PresenceUntil = Timestamp.FromDateTimeOffset(departure.LeftAt);
+                hero.FinalState = "left";
+                hero.ExitReason = "left";
+            }
+            else if (run.Participants.SingleOrDefault(p => p.HeroId == heroId) is { } member)
+            {
+                hero.PresenceUntil = Timestamp.FromDateTimeOffset(endedAt);
+                bool down =
+                    member.IsGhost || combatants.Any(c => c.HeroId == heroId && !c.IsStanding);
+                hero.FinalState = down ? "ko" : "standing";
+                if (down)
+                    hero.ExitReason = "ko";
+            }
+            else
+            {
+                // A pre-migration departure has no reliable timestamp.
+                hero.FinalState = "unknown";
+                evidence.Complete = false;
+            }
+            evidence.Evidence.Add(hero);
+        }
+
         return RunCollectionEvent.Create(run, endedAt, EventType, envelope =>
+        {
             envelope.DungeonRunEnded = new DungeonRunEnded
             {
                 DungeonId = run.Id.ToString("D"),
@@ -62,7 +105,8 @@ internal static class DungeonRunEndedMessage
                 },
                 FinalFloorNumber = (uint)(run.CurrentFloor + 1),
                 Participants = { participants.Select(RunCollectionEvent.ActorOf) },
-            }
-        );
+            };
+            envelope.DungeonRunEnded.MergeFrom(evidence.ToByteArray());
+        });
     }
 }

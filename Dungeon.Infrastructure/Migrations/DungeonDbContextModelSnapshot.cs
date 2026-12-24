@@ -18,7 +18,7 @@ namespace Dungeon.Infrastructure.Migrations
         {
 #pragma warning disable 612, 618
             modelBuilder
-                .HasAnnotation("ProductVersion", "10.0.11")
+                .HasAnnotation("ProductVersion", "10.0.16")
                 .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
@@ -272,6 +272,28 @@ namespace Dungeon.Infrastructure.Migrations
 
             modelBuilder.Entity("Dungeon.Domain.Entities.DungeonRun", b =>
                 {
+                    b.OwnsMany("Dungeon.Domain.Entities.RunDeparture", "Departures", b1 =>
+                        {
+                            b1.Property<Guid>("DungeonRunId")
+                                .HasColumnType("uuid");
+
+                            b1.Property<Guid>("HeroId")
+                                .HasColumnType("uuid");
+
+                            b1.Property<DateTimeOffset>("LeftAt")
+                                .HasColumnType("timestamp with time zone");
+
+                            b1.Property<Guid>("PlayerId")
+                                .HasColumnType("uuid");
+
+                            b1.HasKey("DungeonRunId", "HeroId");
+
+                            b1.ToTable("DungeonRunDepartures", (string)null);
+
+                            b1.WithOwner()
+                                .HasForeignKey("DungeonRunId");
+                        });
+
                     b.OwnsMany("Dungeon.Domain.Entities.RunEncounter", "Encounters", b1 =>
                         {
                             b1.Property<Guid>("Id")
@@ -430,6 +452,8 @@ namespace Dungeon.Infrastructure.Migrations
                             b1.WithOwner()
                                 .HasForeignKey("DungeonRunId");
                         });
+
+                    b.Navigation("Departures");
 
                     b.Navigation("Encounters");
 

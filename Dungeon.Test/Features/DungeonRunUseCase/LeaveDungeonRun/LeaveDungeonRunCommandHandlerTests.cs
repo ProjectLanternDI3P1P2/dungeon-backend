@@ -38,8 +38,10 @@ public sealed class LeaveDungeonRunCommandHandlerTests
         var handler = new LeaveDungeonRunCommandHandler(repository.Object, clock.Object);
         var command = new LeaveDungeonRunCommand(run.GameSessionId, run.Id, leaver.PlayerId);
 
-        (await handler.Handle(command, token)).Should().BeTrue();
-        (await handler.Handle(command, token)).Should().BeFalse();
+        (await handler.Handle(command, token))
+            .Should()
+            .Be(new LeaveDungeonRunResult(true, departedAt));
+        (await handler.Handle(command, token)).Should().Be(new LeaveDungeonRunResult(false, null));
 
         var message = messages.Should().ContainSingle().Which;
         message.OccurredAt.Should().Be(departedAt);

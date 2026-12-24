@@ -270,8 +270,10 @@ public sealed class DungeonRunPerHeroTests
         run.OpenedChests.Should().BeEmpty();
     }
 
-    [Fact]
-    public void ResolvingAFight_LeavesTheKnockedOutHeroAGhostAndNobodyRevives()
+    [Theory]
+    [InlineData(0)]
+    [InlineData(10)]
+    public void ResolvingAFight_LeavesTheKnockedOutHeroAGhostAndNobodyRevives(int reportedHp)
     {
         (DungeonRun run, GeneratedDungeon dungeon) = Room("H.....", "......", ".....z");
         Hero(run, Second).MoveTo(new Position(5, 3));
@@ -286,7 +288,7 @@ public sealed class DungeonRunPerHeroTests
             EncounterOutcome.Won,
             [
                 new HeroFinalState(First.HeroId, 40, 5, KnockedOut: false),
-                new HeroFinalState(Second.HeroId, 0, 0, KnockedOut: true),
+                new HeroFinalState(Second.HeroId, reportedHp, 0, KnockedOut: true),
             ],
             [.. encounter.MobElementIds],
             dungeon
