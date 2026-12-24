@@ -1,5 +1,15 @@
 # Changelog
 
+## [13.0.0](https://github.com/ProjectLanternDI3P1P2/dungeon-backend/compare/contracts-v12.0.0...contracts-v13.0.0) (2026-12-24)
+
+
+### Added
+
+* **dungeon:** figer le groupe de départ et les preuves de fin de combat et de partie ([a65a529](https://github.com/ProjectLanternDI3P1P2/dungeon-backend/commit/a65a5293054a2dfee16185f9d2ea6135d6b45c6d))
+* **dungeon:** tracer l’exploration et clôturer les preuves du lot C ([28555d1](https://github.com/ProjectLanternDI3P1P2/dungeon-backend/commit/28555d162e81977438a39077df8da6ced8246d3c))
+* record exploration actions and close run evidence through the outbox ([d0c8c81](https://github.com/ProjectLanternDI3P1P2/dungeon-backend/commit/d0c8c817d0ee6ebaf46200b8f27edf53e026c258))
+* retain the initial party, combat acceptance and final hero evidence ([4af9d63](https://github.com/ProjectLanternDI3P1P2/dungeon-backend/commit/4af9d63ef231c7144f0f0f272b6270af663986e6))
+
 ## [12.0.0](https://github.com/ProjectLanternDI3P1P2/dungeon-backend/compare/contracts-v11.0.0...contracts-v12.0.0) (2026-12-20)
 
 
