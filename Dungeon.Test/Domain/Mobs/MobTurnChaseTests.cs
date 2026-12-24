@@ -34,7 +34,7 @@ public class MobTurnChaseTests
         for (int turn = 0; turn < turns; turn++)
         {
             run.MoveHero(direction, dungeon, MobRules.Default);
-            xs.Add(run.Mobs[0].X);
+            xs.Add(run.MobsInOrder()[0].X);
         }
 
         return xs;
@@ -50,8 +50,8 @@ public class MobTurnChaseTests
         run.MoveHero(Direction.East, dungeon, MobRules.Default);
 
         // Assert
-        run.Mobs[0].IsAggro.Should().BeTrue();
-        run.Mobs[0].Position.Should().Be(new Position(11, 1));
+        run.MobsInOrder()[0].IsAggro.Should().BeTrue();
+        run.MobsInOrder()[0].Position.Should().Be(new Position(11, 1));
     }
 
     [Fact]
@@ -64,7 +64,7 @@ public class MobTurnChaseTests
         run.MoveHero(Direction.East, dungeon, MobRules.Default);
 
         // Assert
-        run.Mobs[0].IsAggro.Should().BeFalse();
+        run.MobsInOrder()[0].IsAggro.Should().BeFalse();
     }
 
     [Fact]
@@ -78,7 +78,7 @@ public class MobTurnChaseTests
 
         // Assert: cadence 110 from its aggro, 11 steps behind at the end and still hunting.
         xs.Should().Equal(20, 19, 19, 18, 17, 17);
-        run.Mobs[0].IsAggro.Should().BeTrue();
+        run.MobsInOrder()[0].IsAggro.Should().BeTrue();
     }
 
     [Fact]
@@ -95,7 +95,7 @@ public class MobTurnChaseTests
         run.MoveHero(Direction.South, dungeon, MobRules.Default);
 
         // Assert: one diagonal step closes both gaps at once.
-        run.Mobs[0].Position.Should().Be(new Position(2, 3));
+        run.MobsInOrder()[0].Position.Should().Be(new Position(2, 3));
     }
 
     [Fact]
@@ -119,11 +119,11 @@ public class MobTurnChaseTests
 
         // Act
         run.MoveHero(Direction.East, dungeon, MobRules.Default);
-        int first = run.Mobs[0].X;
+        int first = run.MobsInOrder()[0].X;
         List<int> next = XsWhileMoving(run, dungeon, Direction.West, 2);
 
         // Assert
-        run.Mobs[0].IsAggro.Should().BeTrue();
+        run.MobsInOrder()[0].IsAggro.Should().BeTrue();
         new[] { first }.Concat(next).Should().Equal(14, 13, 12);
     }
 
@@ -146,7 +146,7 @@ public class MobTurnChaseTests
         }
 
         // Assert: through the door into the hero's room.
-        run.Mobs[0].Position.Should().Be(new Position(3, 1));
+        run.MobsInOrder()[0].Position.Should().Be(new Position(3, 1));
     }
 
     [Fact]
@@ -159,7 +159,7 @@ public class MobTurnChaseTests
         run.MoveHero(Direction.West, dungeon, MobRules.Default);
 
         // Assert
-        RunMob zombie = run.Mobs.Single(mob => mob.Kind == EnemyKind.Zombie);
+        RunMob zombie = run.MobsInOrder().Single(mob => mob.Kind == EnemyKind.Zombie);
         zombie.IsAggro.Should().BeTrue();
         zombie.Position.Should().Be(new Position(5, 1));
     }
@@ -174,6 +174,6 @@ public class MobTurnChaseTests
         run.MoveHero(Direction.East, dungeon, MobRules.Default);
 
         // Assert
-        run.Mobs[0].Position.Should().Be(new Position(3, 1));
+        run.MobsInOrder()[0].Position.Should().Be(new Position(3, 1));
     }
 }

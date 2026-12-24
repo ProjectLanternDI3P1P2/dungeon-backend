@@ -56,8 +56,8 @@ public class GetDungeonRunByIdQueryHandlerTests
             dungeon,
             DateTimeOffset.UtcNow
         );
-        run.Mobs[0].Kill(run.Turn - 1);
-        RunMob announcer = run.Mobs[1];
+        run.MobsInOrder()[0].Kill(run.Turn - 1);
+        RunMob announcer = run.MobsInOrder()[1];
         announcer.Announce(new Position(announcer.X + 1, announcer.Y));
         Mock<IDungeonRunRepository> repository = new();
         repository
@@ -78,7 +78,7 @@ public class GetDungeonRunByIdQueryHandlerTests
         result
             .Mobs.Select(mob => mob.Id)
             .Should()
-            .Equal(run.Mobs.Skip(1).Select(mob => mob.ElementId));
+            .Equal(run.MobsInOrder().Skip(1).Select(mob => mob.ElementId));
         result
             .Mobs.Should()
             .OnlyContain(mob => new[] { "zombie", "mage", "goblin", "bat" }.Contains(mob.Kind));
@@ -101,8 +101,8 @@ public class GetDungeonRunByIdQueryHandlerTests
             dungeon,
             DateTimeOffset.UtcNow
         );
-        RunMob earlier = run.Mobs[0];
-        RunMob now = run.Mobs[1];
+        RunMob earlier = run.MobsInOrder()[0];
+        RunMob now = run.MobsInOrder()[1];
         earlier.Kill(run.Turn - 1);
         now.MoveTo(new Position(now.X + 1, now.Y));
         now.Kill(run.Turn);

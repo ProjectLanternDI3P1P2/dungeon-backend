@@ -48,9 +48,13 @@ public sealed class DungeonRunEncounterTests
         RunEncounter encounter = run.OpenEncounter!;
         encounter.Status.Should().Be(EncounterStatus.Pending);
         encounter.Trigger.Should().Be(EncounterTrigger.Collision);
-        encounter.MobElementIds.Should().ContainSingle().Which.Should().Be(run.Mobs[0].ElementId);
-        run.Mobs[0].IsActive.Should().BeTrue();
-        run.Mobs[0].InCombat.Should().BeTrue();
+        encounter
+            .MobElementIds.Should()
+            .ContainSingle()
+            .Which.Should()
+            .Be(run.MobsInOrder()[0].ElementId);
+        run.MobsInOrder()[0].IsActive.Should().BeTrue();
+        run.MobsInOrder()[0].InCombat.Should().BeTrue();
     }
 
     [Fact]
@@ -62,7 +66,7 @@ public sealed class DungeonRunEncounterTests
 
         run.Encounters.Should().ContainSingle();
         run.OpenEncounter!.MobElementIds.Should().HaveCount(2);
-        run.Mobs.Should().OnlyContain(mob => mob.IsActive && mob.InCombat);
+        run.MobsInOrder().Should().OnlyContain(mob => mob.IsActive && mob.InCombat);
     }
 
     [Fact]
@@ -73,8 +77,8 @@ public sealed class DungeonRunEncounterTests
         run.MoveHero(Direction.East, dungeon, MobRules.Default, Combat);
 
         run.OpenEncounter!.MobElementIds.Should().HaveCount(6);
-        run.Mobs.Count(mob => mob.InCombat).Should().Be(6);
-        run.Mobs.Should().OnlyContain(mob => mob.IsActive);
+        run.MobsInOrder().Count(mob => mob.InCombat).Should().Be(6);
+        run.MobsInOrder().Should().OnlyContain(mob => mob.IsActive);
     }
 
     [Fact]
@@ -85,7 +89,7 @@ public sealed class DungeonRunEncounterTests
         run.MoveHero(Direction.East, dungeon, MobRules.Default, Combat);
 
         run.OpenEncounter.Should().BeNull();
-        run.Mobs[0].InCombat.Should().BeFalse();
+        run.MobsInOrder()[0].InCombat.Should().BeFalse();
     }
 
     [Fact]
@@ -135,7 +139,7 @@ public sealed class DungeonRunEncounterTests
         run.MoveHero(Direction.East, dungeon, MobRules.Default, Combat);
 
         run.OpenEncounter.Should().BeNull();
-        run.Mobs[0].IsActive.Should().BeFalse();
+        run.MobsInOrder()[0].IsActive.Should().BeFalse();
     }
 
     [Fact]
@@ -146,7 +150,7 @@ public sealed class DungeonRunEncounterTests
         run.MoveHero(Direction.East, dungeon, MobRules.Default, EncounterRules.Stub);
 
         run.OpenEncounter.Should().BeNull();
-        run.Mobs[0].IsActive.Should().BeFalse();
+        run.MobsInOrder()[0].IsActive.Should().BeFalse();
     }
 
     [Fact]
@@ -167,7 +171,9 @@ public sealed class DungeonRunEncounterTests
             dungeon
         );
 
-        run.Mobs.Should().OnlyContain(mob => !mob.IsActive && mob.KilledOnTurn == run.Turn);
+        run.MobsInOrder()
+            .Should()
+            .OnlyContain(mob => !mob.IsActive && mob.KilledOnTurn == run.Turn);
         run.OpenEncounter.Should().BeNull();
         run.VisibleEncounter!.Outcome.Should().Be(EncounterOutcome.Won);
         run.Participants.Single().CurrentHp.Should().Be(90);
@@ -212,7 +218,7 @@ public sealed class DungeonRunEncounterTests
             dungeon
         );
 
-        RunMob mob = run.Mobs[0];
+        RunMob mob = run.MobsInOrder()[0];
         mob.IsActive.Should().BeTrue();
         mob.InCombat.Should().BeFalse();
         mob.SkipsNextTurn.Should().BeTrue();

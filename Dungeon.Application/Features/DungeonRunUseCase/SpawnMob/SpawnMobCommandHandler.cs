@@ -1,3 +1,4 @@
+using System.Globalization;
 using Dungeon.Application.Models;
 using Dungeon.Application.Ports;
 using Dungeon.Domain.Entities;
@@ -29,7 +30,7 @@ public sealed class SpawnMobCommandHandler(
         var receipt = new DungeonCommandReceipt(
             request.RunId,
             request.CommandId,
-            FormattableString.Invariant($"spawn:{kind}:{request.X}:{request.Y}")
+            string.Create(CultureInfo.InvariantCulture, $"spawn:{kind}:{request.X}:{request.Y}")
         );
         if (!await dungeonRunRepository.TryRegisterCommandAsync(receipt, cancellationToken))
         {
