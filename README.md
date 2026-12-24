@@ -304,13 +304,56 @@ closure leaves the affected calculation pending.
 | D07 | Physical room entry, including each initial spawn and gate arrival. Ghost visits never uncover rooms. A spawn before the first step has movement sequence zero. |
 | D08 | Actual displacements grouped by hero and floor in blocks of up to 128 steps. Individual step sequences continue across floors. Contacts without displacement produce no step. Forced arrivals at a gate deadline produce no walk. |
 | D09 | The initiating hero issued the move that triggered the encounter. Join to Combat by encounter ID. The guardian role is `none`, `floor` or `final`. |
+| D10 | Physical gate arrivals of living heroes by transition, in server order. |
 | D11 | One before/after record per applied potion effect. Join to the Reward debit by run and `use_id` (the command ID). A potion may have multiple effects. `occurred_at` is the application and optional `debited_at` the original debit. Potions are currently the only source of resource changes outside combat. |
+| D13 | Per-hero activity intervals, ordered by interval sequence and clipped to individual presence. |
 | D14 | Expected accepted combat IDs and each stream's revision, record count and bounds. An explicit empty stream has count and last sequence zero. Unknown historical observations and abandoned unresolved encounters cannot certify complete coverage. |
 
 Use one-based floor numbers. Room keys such as `f2/r0` identify a room within
 one run. `f2/corridor` distinguishes a contact outside rooms from room zero.
 The existing numeric Combat field is unchanged. Current gameplay only permits
 descending. The evidence records the actual previous and next floors.
+
+### Gate order and activity time
+
+Apply the additive `RecordEncounterActivity` migration and install the
+Leaderboard reader for D10 and D13 before updating Dungeon. The existing
+exchange, route and batch format stay in use. The encounter retains the time
+when Dungeon first received confirmation from Combat, the effective end of
+the fight and the heroes knocked out. Repeated confirmations preserve the
+first timestamp. Pre-upgrade runs have no `activity_policy_version` in D06
+and omit both new streams from D14.
+
+D10 uses the order of accepted moves. It links each physical arrival to its
+D03 through `run_id` and `transition_id`. The arrival's `occurred_at` is the
+time of the step onto the gate. The one-based `floor_number` refers to the
+floor the party is leaving. Only living heroes still present for that
+transition can receive credit. Count `gate_seq=1` once per transition for
+`gate_first` when `party_size>1` at arrival. A timer can move a hero to the
+next floor without generating an arrival.
+
+D13 uses half-open UTC intervals `[started_at, ended_at)` at database
+microsecond precision. `interval_seq` starts at one per hero and run.
+`stream_seq` orders the entire stream in a run. Under `policy_version="1"`
+only the durations in state `active` contribute to `active_run_time`.
+
+| State | Reason | Bounds |
+| --- | --- | --- |
+| `active` | `exploration` | From spawn or return to exploration until the next state change |
+| `waiting` | `gate` | From entry until descent, an encounter or departure |
+| `waiting` | `combat_start` | From D09 until the first confirmation, including retries |
+| `active` | `combat` | Confirmed combat, including a living hero who was waiting at a gate |
+| `ghost` | `knocked_out` | From resolution of the knockout until leaving or the run's end |
+
+Each hero's timeline ends at personal departure or D02. Idle exploration
+counts as active. Player reserves a paused state without a pause command
+today. Explicit pause and resume boundaries must reach Dungeon before
+supporting that mechanic. Connection loss alone does not establish a pause.
+
+Check D14's overall coverage and the target stream's `complete` flag,
+count and sequence bounds before consuming the records. For example, an
+unconfirmed combat start or reversed clock invalidates D13 independently of
+D10. Never synthesize a zero from absent coverage.
 
 ## Branching flow
 

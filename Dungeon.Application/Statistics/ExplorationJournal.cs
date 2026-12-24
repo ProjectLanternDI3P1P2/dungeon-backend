@@ -116,6 +116,7 @@ internal sealed class ExplorationJournal(
                     position.X,
                     position.Y,
                     Kind = kind,
+                    PartySize = kind == "gate" ? run.Participants.Count : (int?)null,
                     hero.IsGhost,
                     command.CommandId,
                 }
