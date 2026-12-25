@@ -29,21 +29,24 @@
     <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="10.0.4" />
     <PackageReference Include="Scrutor" Version="7.0.0" />
     <PackageReference Include="RabbitMQ.Client" Version="7.3.1" />
-    <PackageReference Include="Combat.Contracts" Version="[7.1.0-e.1]" />
     <!-- Aliased: its root namespace Player would hide the Player entity. Compile assets stay
          here, so referencing projects keep the entity; the assembly still ships at runtime. -->
-    <PackageReference
-      Include="Player.Contracts"
-      Version="9.0.0"
-      Aliases="PlayerContracts"
-      PrivateAssets="compile"
-    />
-    <PackageReference Include="Reward.Contracts" Version="[12.1.0-e.1]" />
   </ItemGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\Dungeon.Application\Dungeon.Application.csproj" />
     <ProjectReference Include="..\Dungeon.Contracts\Dungeon.Contracts.csproj" />
     <ProjectReference Include="..\Dungeon.Domain\Dungeon.Domain.csproj" />
+  </ItemGroup>
+
+  <ItemGroup Label="LanternContracts">
+    <PackageReference
+      Include="Player.Contracts"
+      Version="[9.0.0]"
+      Aliases="PlayerContracts"
+      PrivateAssets="compile"
+    />
+    <PackageReference Include="Reward.Contracts" Version="[13.0.0]" />
+    <PackageReference Include="Combat.Contracts" Version="[8.0.0]" />
   </ItemGroup>
 </Project>
