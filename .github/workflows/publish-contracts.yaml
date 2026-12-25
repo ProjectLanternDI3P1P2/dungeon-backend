@@ -20,6 +20,12 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
+          fetch-depth: 0
+
+      - name: Check release tag, exports and compatibility with the last stable API
+        uses: ProjectLanternDI3P1P2/leaderboard-backend/.github/actions/contracts@d1f7d48b54efc314603a714011fc56ec7f917f1c
+        with:
+          operation: compatibility
 
       - name: Set up .NET
         uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0

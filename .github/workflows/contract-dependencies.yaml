@@ -4,7 +4,7 @@ on:
   push:
     branches: [dev]
   schedule:
-    - cron: "17 */2 * * *"
+    - cron: "17,47 * * * *"
     - cron: "41 3 * * 0"
   workflow_dispatch:
     inputs:
@@ -13,7 +13,7 @@ on:
         type: string
         required: false
       dry_run:
-        description: Report proposed changes without opening a PR
+        description: Report proposed changes without creating or changing PRs
         type: boolean
         default: true
       audit:
@@ -31,7 +31,7 @@ jobs:
     permissions:
       contents: read
       packages: write
-    uses: ProjectLanternDI3P1P2/leaderboard-backend/.github/workflows/_contract-maintenance.yaml@6c78ba695d770e8177fa331e998d2021e83c75e1
+    uses: ProjectLanternDI3P1P2/leaderboard-backend/.github/workflows/_contract-maintenance.yaml@fa73468cd6a7a4609db52cda55a955653103df11
     with:
       operation: sync
       preview: ${{ inputs.preview || '' }}
@@ -44,7 +44,7 @@ jobs:
     permissions:
       contents: read
       packages: write
-    uses: ProjectLanternDI3P1P2/leaderboard-backend/.github/workflows/_contract-maintenance.yaml@6c78ba695d770e8177fa331e998d2021e83c75e1
+    uses: ProjectLanternDI3P1P2/leaderboard-backend/.github/workflows/_contract-maintenance.yaml@fa73468cd6a7a4609db52cda55a955653103df11
     with:
       operation: ${{ github.event_name == 'schedule' && 'cleanup' || 'audit' }}
       dry_run: ${{ github.event_name != 'schedule' }}

@@ -103,13 +103,14 @@ release-please creates a `contracts-vN.0.0` tag and `publish-contracts.yaml`
 publishes the matching stable NuGet package to GitHub Packages. Each release
 increments the major version.
 
-An internal PR targeting `dev` that changes contract sources gets a preview
-such as `X.0.0-pr42.7` and a comment with the exact NuGet pin. To try a producer
-PR in this repository, run **Update contract dependencies** on `dev` with
-`<Producer>.Contracts#<PR number>` in the preview input. The default is a dry run.
-Consumers with preview pins on `dev` get an automated update PR when the target
-stable package is published. Normal CI and review still apply.
-See the [shared contract guide](https://github.com/ProjectLanternDI3P1P2/leaderboard-backend/blob/15828e69b3aaa21cdb45ad502e3fe0d604f66939/docs/contract-lifecycle.md)
+[contracts.json](contracts.json) declares the versions, consumers and aliases.
+The shared generator keeps NuGet references, Dockerfile.dev and Compose contexts
+in sync. Use the producer PR label `contracts:preview` to opt in across declared
+consumers or run **Update contract dependencies** on dev for a single consumer.
+The workflow proposes each new stable major and can merge one approved bot PR
+after checking the latest commit, its complete CI and the exact generated diff.
+Application releases require stable contracts and verified image contents.
+See the [shared contract guide](https://github.com/ProjectLanternDI3P1P2/leaderboard-backend/blob/f7fd22b8f42098cfae909ec24dcdfece5fad9b77/docs/contract-lifecycle.md)
 for release matching, local Compose and retention safeguards.
 
 The package page appears after the first release. To let a consuming repository's

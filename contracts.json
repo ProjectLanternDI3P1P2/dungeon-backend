@@ -1,0 +1,35 @@
+{
+  "service": "Dungeon",
+  "dependencies": {
+    "Player.Contracts": {
+      "projects": {
+        "Infrastructure": {
+          "Aliases": "PlayerContracts",
+          "PrivateAssets": "compile"
+        },
+        "Test": {
+          "Aliases": "PlayerContracts"
+        }
+      },
+      "version": "9.0.0"
+    },
+    "Reward.Contracts": {
+      "projects": {
+        "Infrastructure": {}
+      },
+      "version": "13.0.0"
+    },
+    "Combat.Contracts": {
+      "projects": {
+        "Infrastructure": {}
+      },
+      "version": "8.0.0"
+    },
+    "Leaderboard.Contracts": {
+      "projects": {
+        "Application": {}
+      },
+      "version": "6.0.0"
+    }
+  }
+}

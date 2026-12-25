@@ -12,12 +12,23 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  delivery:
+  contracts:
+    name: Contracts
     permissions:
       contents: read
       packages: read
-    uses: ProjectLanternDI3P1P2/platform-gitops/.github/workflows/publish-and-promote.yaml@b23f9ac3ea77632c8654567473901f33bf32fde7 # platform-gitops #169: sign the provenance attestation so Harbor serves it
+    uses: ProjectLanternDI3P1P2/leaderboard-backend/.github/workflows/_contract-integrity.yaml@fa73468cd6a7a4609db52cda55a955653103df11
     with:
+      phase: delivery
+
+  delivery:
+    needs: contracts
+    permissions:
+      contents: read
+      packages: read
+    uses: ProjectLanternDI3P1P2/platform-gitops/.github/workflows/publish-and-promote.yaml@aacbea3daacb91eceb0125e148aa09709c35f8bb # platform-gitops #294
+    with:
+      expected_contracts: ${{ needs.contracts.outputs.expected_contracts }}
       application: dungeon
       image: 10.4.111.200:18443/lantern/dungeon-backend
     secrets:
