@@ -1,5 +1,17 @@
 # Changelog
 
+## [14.0.0](https://github.com/ProjectLanternDI3P1P2/dungeon-backend/compare/contracts-v13.0.0...contracts-v14.0.0) (2026-12-25)
+
+
+### Added
+
+* **contracts:** expose authoritative combat timing and defeated dungeon elements ([6c0db03](https://github.com/ProjectLanternDI3P1P2/dungeon-backend/commit/6c0db0340220cefa4521ad5bc33669c210218b0e))
+
+
+### Fixed
+
+* **dungeon:** tie inventory and exploration evidence to the run ([ed320cc](https://github.com/ProjectLanternDI3P1P2/dungeon-backend/commit/ed320ccbd2576c25e16462a8b1d8565d20248ec8))
+
 ## [13.0.0](https://github.com/ProjectLanternDI3P1P2/dungeon-backend/compare/contracts-v12.0.0...contracts-v13.0.0) (2026-12-24)
 
 
