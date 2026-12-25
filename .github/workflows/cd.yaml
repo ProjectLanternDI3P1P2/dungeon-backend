@@ -17,7 +17,7 @@ jobs:
     permissions:
       contents: read
       packages: read
-    uses: ProjectLanternDI3P1P2/leaderboard-backend/.github/workflows/_contract-integrity.yaml@dd3231871c9efcb21d0063c48a27faee18b6a82a
+    uses: ProjectLanternDI3P1P2/leaderboard-backend/.github/workflows/_contract-integrity.yaml@418a185f4174b6c6b31b99c55d7fbe341f8ea164
     with:
       phase: delivery
 
