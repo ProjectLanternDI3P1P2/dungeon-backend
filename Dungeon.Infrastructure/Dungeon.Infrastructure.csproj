@@ -29,7 +29,7 @@
     <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="10.0.4" />
     <PackageReference Include="Scrutor" Version="7.0.0" />
     <PackageReference Include="RabbitMQ.Client" Version="7.3.1" />
-    <PackageReference Include="Combat.Contracts" Version="[7.1.0-e.1]" />
+    <PackageReference Include="Combat.Contracts" Version="[8.0.0]" />
     <!-- Aliased: its root namespace Player would hide the Player entity. Compile assets stay
          here, so referencing projects keep the entity; the assembly still ships at runtime. -->
     <PackageReference
