@@ -12,7 +12,7 @@ public sealed class CombatGrpcClient(
     IOptions<CombatGrpcClientOptions> options
 ) : ICombatGateway
 {
-    public async Task<Guid> CreateCombatAsync(
+    public async Task<CombatOpening> CreateCombatAsync(
         CombatEncounterRequest request,
         CancellationToken cancellationToken
     )
@@ -74,7 +74,11 @@ public sealed class CombatGrpcClient(
                     cancellationToken: cancellationToken
                 )
             );
-            return Guid.Parse(response.CombatId);
+            return new CombatOpening(
+                Guid.Parse(response.CombatId),
+                response.StartedAt?.ToDateTimeOffset(),
+                response.HasIsSimulated ? response.IsSimulated : null
+            );
         }
         catch (RpcException exception)
         {

@@ -1,4 +1,3 @@
-using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Dungeon.Domain.Entities;
@@ -34,8 +33,14 @@ internal sealed class ExplorationClosure(DungeonRun run, OutboxMessage terminal)
     };
     private readonly Dictionary<Guid, int> movement = [];
     private readonly Dictionary<(Guid Hero, int Floor), JsonArray> steps = [];
-    private readonly List<string> records = [];
+    private readonly List<EvidenceRecord> records = [];
+    private readonly HashSet<Guid> contacts = [];
+    private readonly HashSet<(int Floor, Guid Id)> chests = [];
+    private readonly HashSet<int> layouts = [];
     private readonly List<OutboxMessage> batches = [];
+    private readonly DungeonRunEnded ended = GameEventEnvelope
+        .Parser.ParseFrom(terminal.Body)
+        .DungeonRunEnded;
     private RunActivity? activity;
     private int bytes;
 
@@ -47,14 +52,16 @@ internal sealed class ExplorationClosure(DungeonRun run, OutboxMessage terminal)
     )
     {
         repository.AddOutboxMessage(terminal);
-        var history = await repository.ReadObservationsAsync(run.Id, token);
-        // A pre-deployment run without any observations cannot certify zero activity.
-        if (history is not { Count: > 0 })
-            return;
-
-        var closure = new ExplorationClosure(run, terminal);
-        foreach (var row in history)
+        // The run lock fixes the order. Stream the rows to bound peak memory under that lock.
+        ExplorationClosure? closure = null;
+        await foreach (var row in repository.ReadObservationsAsync(run.Id).WithCancellation(token))
+        {
+            closure ??= new ExplorationClosure(run, terminal);
             closure.Accept(JsonNode.Parse(row)!.AsObject());
+        }
+        // A pre-deployment run without any observations cannot certify zero activity.
+        if (closure is null)
+            return;
         closure.Finish();
         foreach (var message in closure.batches)
             repository.AddOutboxMessage(message);
@@ -63,11 +70,15 @@ internal sealed class ExplorationClosure(DungeonRun run, OutboxMessage terminal)
     private void Accept(JsonObject record)
     {
         var kind = record["event"]!.GetValue<string>();
+        if (kind == "D06")
+            layouts.Add(record["floor_number"]!.GetValue<int>());
         switch (kind)
         {
             case "D06"
                 when counts[kind] == 0
-                    && record["activity_policy_version"]?.GetValue<string>() == RunActivity.Policy:
+                    && record["activity_policy_version"]?.GetValue<string>()
+                        is "1"
+                            or RunActivity.Policy:
                 // Runs already in flight at rollout cannot certify either new stream.
                 activity = new RunActivity(
                     run,
@@ -79,7 +90,13 @@ internal sealed class ExplorationClosure(DungeonRun run, OutboxMessage terminal)
                 counts.Add(RunActivity.IntervalStream, 0);
                 break;
             case "D09":
+                contacts.Add(record["encounter_id"]!.GetValue<Guid>());
                 activity?.Encounter(record);
+                break;
+            case "D05":
+                chests.Add(
+                    (record["floor_number"]!.GetValue<int>(), record["chest_id"]!.GetValue<Guid>())
+                );
                 break;
             case "D08":
                 activity?.Step(record);
@@ -111,6 +128,7 @@ internal sealed class ExplorationClosure(DungeonRun run, OutboxMessage terminal)
         step.Remove("hero_id");
         step.Remove("floor_number");
         step.Remove("event");
+        step.Remove("living_party_size");
         var key = (hero, floor);
         if (!steps.TryGetValue(key, out JsonArray? group))
             steps.Add(key, group = []);
@@ -153,10 +171,17 @@ internal sealed class ExplorationClosure(DungeonRun run, OutboxMessage terminal)
             .Select(e => e.CombatId!.Value)
             .ToArray();
         bool complete =
-            counts["D06"] == run.FloorCount
+            ended.Complete
+            && counts["D03"] == run.CurrentFloor
+            && counts["D06"] == run.FloorCount
+            && layouts.SetEquals(Enumerable.Range(1, run.FloorCount))
             && run.Participants.Count + run.Departures.Count == run.HeroIds.Count
             && counts["D09"] == run.Encounters.Count
-            && combats.Length == run.Encounters.Count;
+            && contacts.SetEquals(run.Encounters.Select(e => e.Id))
+            && counts["D05"] == run.OpenedChests.Count
+            && chests.SetEquals(run.OpenedChests.Select(c => (c.Floor + 1, c.ElementId)))
+            && counts["D11"] == run.ExpectedExplorationEffects
+            && combats.Distinct().Count() == run.Encounters.Count;
         var streams = counts
             .Select(pair => new
             {
@@ -168,19 +193,23 @@ internal sealed class ExplorationClosure(DungeonRun run, OutboxMessage terminal)
                 revision = 1,
             })
             .ToArray();
-        Emit(
-            "D14",
-            new JsonObject
-            {
-                ["revision"] = 1,
-                ["complete"] = complete,
-                ["occurred_at"] = terminal.OccurredAt.UtcDateTime,
-                ["floor_count"] = run.FloorCount,
-                ["room_count"] = run.RoomCount,
-                ["expected_combat_ids"] = JsonSerializer.SerializeToNode(combats),
-                ["streams"] = JsonSerializer.SerializeToNode(streams, StreamOptions),
-            }
-        );
+        var summary = new JsonObject
+        {
+            ["revision"] = ended.CompletionRevision,
+            ["terminal_message_id"] = terminal.MessageId,
+            ["coverage_id"] = ended.CoverageId,
+            ["complete"] = complete,
+            ["occurred_at"] = terminal.OccurredAt.UtcDateTime,
+            ["floor_count"] = run.FloorCount,
+            ["room_count"] = run.RoomCount,
+            ["expected_combat_ids"] = JsonSerializer.SerializeToNode(combats),
+            ["streams"] = JsonSerializer.SerializeToNode(streams, StreamOptions),
+        };
+        if (run.ExpectedExplorationEffects is { } expected)
+            summary["expected_effect_count"] = expected;
+        if (ended.HasIsSimulated)
+            summary["is_simulated"] = ended.IsSimulated;
+        Emit("D14", summary);
         Flush();
     }
 
@@ -189,18 +218,19 @@ internal sealed class ExplorationClosure(DungeonRun run, OutboxMessage terminal)
         record["event"] = kind;
         record["run_id"] = run.Id;
         record["stream_seq"] = kind == "D14" ? 1 : ++counts[kind];
-        string json = record.ToJsonString();
-        int size = Encoding.UTF8.GetByteCount(json) + 1;
+        var typed = CollectionRecords.ReadEvidence(record.ToJsonString());
+        int payload = typed.CalculateSize();
+        int size = payload + CodedOutputStream.ComputeLengthSize(payload) + 1;
         if (records.Count > 0 && bytes + size > MaxBatchBytes)
             Flush();
-        records.Add(json);
+        records.Add(typed);
         bytes += size;
     }
 
     private void Flush()
     {
         // This pair only anchors the batch. Individual records carry their own attribution.
-        RunParticipant anchor = run.Participants.OrderBy(p => p.HeroId).First();
+        Actor anchor = ended.Participants.OrderBy(p => p.HeroId, StringComparer.Ordinal).First();
         Guid id = Guid.NewGuid();
         var envelope = new GameEventEnvelope
         {
@@ -214,17 +244,16 @@ internal sealed class ExplorationClosure(DungeonRun run, OutboxMessage terminal)
             CausationId = terminal.MessageId.ToString("D"),
             OccurredAt = Timestamp.FromDateTimeOffset(terminal.OccurredAt),
         };
-        var fields = new ExplorationEnvelope
+        envelope.TypedEvidence = new TypedEvidenceBatch
         {
-            EvidenceBatch = new EvidenceBatch
-            {
-                RunId = run.Id.ToString("D"),
-                HeroId = anchor.HeroId.ToString("D"),
-                PlayerId = anchor.PlayerId!.Value.ToString("D"),
-                RecordsJson = "[" + string.Join(',', records) + "]",
-            },
+            RunId = run.Id.ToString("D"),
+            HeroId = anchor.HeroId,
+            PlayerId = anchor.PlayerId,
+            Records = { records },
         };
-        envelope.MergeFrom(fields.ToByteArray());
+        var errors = GameEventContract.Validate(envelope);
+        if (errors.Count != 0)
+            throw new InvalidOperationException(string.Join(" ", errors));
         batches.Add(
             new OutboxMessage
             {

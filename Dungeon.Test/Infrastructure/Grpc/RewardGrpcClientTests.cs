@@ -1,12 +1,10 @@
 using Dungeon.Application.Ports;
-using Dungeon.Application.Statistics;
 using Dungeon.Domain.Enums;
 using Dungeon.Domain.Exceptions;
 using Dungeon.Domain.ValueObjects;
 using Dungeon.Infrastructure.Grpc.Clients;
 using Dungeon.Infrastructure.Grpc.Configuration;
 using FluentAssertions;
-using Google.Protobuf;
 using Grpc.Core;
 using Microsoft.Extensions.Options;
 using Moq;
@@ -48,13 +46,8 @@ public sealed class RewardGrpcClientTests
         // Act
         var use = new ConsumableUse(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
         var debitedAt = DateTimeOffset.UnixEpoch;
-        reply.MergeFrom(
-            new UseResultFields
-            {
-                UseId = use.UseId.ToString(),
-                AppliedAt = Google.Protobuf.WellKnownTypes.Timestamp.FromDateTimeOffset(debitedAt),
-            }.ToByteArray()
-        );
+        reply.UseId = use.UseId.ToString();
+        reply.AppliedAt = Google.Protobuf.WellKnownTypes.Timestamp.FromDateTimeOffset(debitedAt);
         var accepted = await _client.UseRunConsumableAsync(
             heroId,
             potionId,
@@ -74,10 +67,9 @@ public sealed class RewardGrpcClientTests
         _sent!.HeroId.Should().Be(heroId.ToString());
         _sent.ItemInstanceId.Should().Be(potionId.ToString());
         _sent.IdempotencyKey.Should().Be($"{use.RunId}:{use.UseId}");
-        var extra = UseFields.Parser.ParseFrom(_sent.ToByteArray());
-        extra.RunId.Should().Be(use.RunId.ToString());
-        extra.UseId.Should().Be(use.UseId.ToString());
-        extra.PlayerId.Should().Be(use.PlayerId.ToString());
+        _sent.RunId.Should().Be(use.RunId.ToString());
+        _sent.UseId.Should().Be(use.UseId.ToString());
+        _sent.PlayerId.Should().Be(use.PlayerId.ToString());
         _sent
             .UsefulEffects.Should()
             .Equal(
@@ -90,7 +82,7 @@ public sealed class RewardGrpcClientTests
     public async Task UseRunConsumableAsync_DifferentReceipt_CannotApplyEffects()
     {
         var reply = new UseRunConsumableReply();
-        reply.MergeFrom(new UseResultFields { UseId = Guid.NewGuid().ToString() }.ToByteArray());
+        reply.UseId = Guid.NewGuid().ToString();
         Setup(Task.FromResult(reply));
         await FluentActions.Awaiting(UseAsync).Should().ThrowAsync<PotionRefusedException>();
     }
@@ -142,15 +134,9 @@ public sealed class RewardGrpcClientTests
         );
 
         var refill = (RefillRunFlasksRequest)_inventory.Invocations.Single().Arguments[0]!;
-        RefillFields
-            .Parser.ParseFrom(refill.ToByteArray())
-            .PlayerId.Should()
-            .Be(member.PlayerId.ToString());
+        refill.PlayerId.Should().Be(member.PlayerId.ToString());
         var open = (GenerateChestLootRequest)_loot.Invocations.Single().Arguments[0]!;
-        LootFields
-            .Parser.ParseFrom(open.ToByteArray())
-            .OpenerPlayerId.Should()
-            .Be(member.PlayerId.ToString());
+        open.OpenerPlayerId.Should().Be(member.PlayerId.ToString());
         open.OpenerHeroId.Should().Be(member.HeroId.ToString());
 
         static AsyncUnaryCall<T> Call<T>(T result) =>

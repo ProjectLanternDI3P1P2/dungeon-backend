@@ -346,7 +346,7 @@ public sealed class DungeonHubSharedCombatIntegrationTests : IAsyncLifetime
 
         public bool FailNext { get; set; }
 
-        public Task<Guid> CreateCombatAsync(
+        public Task<CombatOpening> CreateCombatAsync(
             CombatEncounterRequest request,
             CancellationToken cancellationToken
         )
@@ -358,7 +358,7 @@ public sealed class DungeonHubSharedCombatIntegrationTests : IAsyncLifetime
                 throw new CombatUnavailableException("Combat is down.");
             }
 
-            return Task.FromResult(CombatId);
+            return Task.FromResult(new CombatOpening(CombatId));
         }
     }
 }

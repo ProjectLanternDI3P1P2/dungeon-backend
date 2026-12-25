@@ -182,7 +182,7 @@ public sealed class DungeonRunGrpcService(
 
         if (
             request.Participants.Any(p =>
-                p.ClassCode is not ("warrior" or "shaman" or "mage")
+                string.IsNullOrWhiteSpace(p.ClassCode)
                 || p.DungeonLevelAtStart == 0
                 || p.HeroLevelAtStart == 0
             )

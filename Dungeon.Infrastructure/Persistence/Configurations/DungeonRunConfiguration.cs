@@ -114,6 +114,7 @@ public class DungeonRunConfiguration : IEntityTypeConfiguration<DungeonRun>
                     .HasConversion<string>();
                 encounter.Property(e => e.Outcome).HasMaxLength(20).HasConversion<string>();
                 encounter.Ignore(e => e.MobElementIds);
+                encounter.Ignore(e => e.ContactHeroId);
                 encounter.Ignore(e => e.IsOpen);
                 encounter
                     .Property<List<Guid>>("_mobElementIds")

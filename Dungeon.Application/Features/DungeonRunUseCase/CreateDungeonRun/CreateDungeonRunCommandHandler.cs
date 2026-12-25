@@ -2,6 +2,7 @@ using Dungeon.Application.Ports;
 using Dungeon.Application.Statistics;
 using Dungeon.Domain.Entities;
 using Dungeon.Domain.Exceptions;
+using Dungeon.Domain.Mobs;
 using Dungeon.Domain.Repositories;
 using Dungeon.Domain.Services;
 using Dungeon.Domain.Services.Generation;
@@ -17,7 +18,9 @@ public sealed class CreateDungeonRunCommandHandler(
     IDungeonProvider dungeonProvider,
     ISeedGenerator seedGenerator,
     DungeonSettings dungeonSettings,
-    IClock clock
+    IClock clock,
+    MobRules? mobRules = null,
+    EncounterRules? encounterRules = null
 ) : IRequestHandler<CreateDungeonRunCommand>
 {
     private const int MaximumSeedDraws = 5;
@@ -116,7 +119,14 @@ public sealed class CreateDungeonRunCommandHandler(
         // Snapshot the initial roster before anyone can leave. Sandbox runs have no owners.
         if (run.HasRoster)
         {
-            dungeonRunRepository.AddOutboxMessage(DungeonRunStartedMessage.Create(run, request));
+            dungeonRunRepository.AddOutboxMessage(
+                DungeonRunStartedMessage.Create(
+                    run,
+                    request,
+                    mobRules ?? MobRules.Default,
+                    encounterRules ?? EncounterRules.Stub
+                )
+            );
             new ExplorationJournal(dungeonRunRepository, run, run.StartedAt).Start(dungeon);
         }
     }

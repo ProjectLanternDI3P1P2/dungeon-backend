@@ -222,8 +222,8 @@ Même forme que `GET /api/v1/dungeon-runs/{runId}` :
 }
 ```
 
-`status` : `active`, `won`, `lost`, `abandoned` (les deux derniers pas encore produits). La carte n'est pas dans le snapshot : la charger une
-fois par étage avec `GET /api/v1/dungeons/{seed}/map?floor={currentFloor}`
+Le champ `status` vaut `active`, `won`, `lost` ou `abandoned`. Une fois le donjon terminé,
+une réponse tardive de Combat ne modifie plus son état. Charger la carte une fois par étage avec `GET /api/v1/dungeons/{seed}/map?floor={currentFloor}`
 (cacheable, revalidée par `ETag`). Un `enemy` ou `boss` dans `elementsHere` marque l'endroit
 où Combat prend la main.
 

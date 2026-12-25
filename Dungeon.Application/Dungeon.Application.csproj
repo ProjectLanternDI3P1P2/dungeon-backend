@@ -6,12 +6,10 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="Grpc.Tools" Version="2.86.0" PrivateAssets="all" />
-    <Protobuf Include="Statistics/dungeon_statistics_v1.proto" GrpcServices="None" />
     <PackageReference Include="Google.Protobuf" Version="3.37.0" />
     <PackageReference Include="FluentValidation" Version="12.2.0" />
     <PackageReference Include="FluentValidation.DependencyInjectionExtensions" Version="12.2.0" />
-    <PackageReference Include="Leaderboard.Contracts" Version="2.0.0" />
+    <PackageReference Include="Leaderboard.Contracts" Version="[5.1.0-e.3]" />
     <PackageReference Include="MediatR" Version="14.3.0" />
     <PackageReference Include="Serilog" Version="4.4.2" />
   </ItemGroup>

@@ -10,7 +10,7 @@ namespace Dungeon.Application.Statistics;
 /// </summary>
 internal sealed class RunActivity
 {
-    internal const string Policy = "1";
+    internal const string Policy = "2";
     internal const string GateStream = "D10";
     internal const string IntervalStream = "D13";
 
@@ -32,10 +32,17 @@ internal sealed class RunActivity
         this.emit = emit;
         terminal = endedAt;
         encounters = run.Encounters.ToDictionary(e => e.Id);
+        var policy = encounters.Values.All(e => e.CombatStartVerified is true) ? Policy : "1";
         var departures = run.Departures.ToDictionary(d => d.HeroId, d => d.LeftAt);
         heroes = run.HeroIds.ToDictionary(
             id => id,
-            id => new HeroActivity(id, startedAt, departures.GetValueOrDefault(id, endedAt), emit)
+            id => new HeroActivity(
+                id,
+                startedAt,
+                departures.GetValueOrDefault(id, endedAt),
+                policy,
+                emit
+            )
         );
         activityComplete =
             departures.Values.All(at => at <= endedAt)
@@ -57,7 +64,8 @@ internal sealed class RunActivity
                 id,
                 at,
                 step["floor_number"]!.GetValue<int>(),
-                step["party_size"]?.GetValue<int>()
+                step["party_size"]?.GetValue<int>(),
+                step["living_party_size"]?.GetValue<int>()
             )
         );
     }
@@ -77,24 +85,30 @@ internal sealed class RunActivity
         // pulled through the gate by the timer are physical arrivals on this D03.
         foreach (var arrival in arrivals.Where(a => living.Contains(a.Hero)))
         {
-            if (arrival.Floor != floor || arrival.At > at || arrival.PartySize is not > 0)
+            if (
+                arrival.Floor != floor
+                || arrival.At > at
+                || arrival.PartySize is not > 0
+                || arrival.LivingPartySize is <= 0
+                || arrival.LivingPartySize > arrival.PartySize
+            )
             {
                 gatesComplete = false;
                 continue;
             }
-            emit(
-                GateStream,
-                new JsonObject
-                {
-                    ["occurred_at"] = arrival.At.UtcDateTime,
-                    ["hero_id"] = arrival.Hero,
-                    ["floor_number"] = floor,
-                    ["gate_seq"] = ++seq,
-                    ["is_ghost"] = false,
-                    ["transition_id"] = id,
-                    ["party_size"] = arrival.PartySize.Value,
-                }
-            );
+            var row = new JsonObject
+            {
+                ["occurred_at"] = arrival.At.UtcDateTime,
+                ["hero_id"] = arrival.Hero,
+                ["floor_number"] = floor,
+                ["gate_seq"] = ++seq,
+                ["is_ghost"] = false,
+                ["transition_id"] = id,
+                ["party_size"] = arrival.PartySize.Value,
+            };
+            if (arrival.LivingPartySize is { } livingCount)
+                row["living_party_size"] = livingCount;
+            emit(GateStream, row);
             heroes[arrival.Hero].Change(at, ActivityPhase.Exploring);
         }
         gatesComplete &= seq > 0;
@@ -140,7 +154,13 @@ internal sealed class RunActivity
             _ => null,
         };
 
-    private sealed record Arrival(Guid Hero, DateTimeOffset At, int Floor, int? PartySize);
+    private sealed record Arrival(
+        Guid Hero,
+        DateTimeOffset At,
+        int Floor,
+        int? PartySize,
+        int? LivingPartySize
+    );
 }
 
 internal sealed record ActivityPhase(string State, string Reason)
@@ -157,6 +177,7 @@ internal sealed class HeroActivity(
     Guid id,
     DateTimeOffset from,
     DateTimeOffset until,
+    string policy,
     Action<string, JsonObject> emit
 )
 {
@@ -216,7 +237,7 @@ internal sealed class HeroActivity(
                 ["ended_at"] = end.UtcDateTime,
                 ["state"] = current.State,
                 ["reason"] = current.Reason,
-                ["policy_version"] = RunActivity.Policy,
+                ["policy_version"] = policy,
             }
         );
         start = end;

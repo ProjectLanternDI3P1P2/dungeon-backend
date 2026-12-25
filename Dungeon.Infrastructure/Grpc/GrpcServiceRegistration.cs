@@ -62,6 +62,7 @@ public static class GrpcServiceRegistration
                 options.Address = new Uri(combatGrpcClientOptions.Address)
             );
 
+        services.AddScoped<RunInventoryNotifier>();
         return services.Scan(scan =>
             scan.FromAssembliesOf(typeof(GrpcServiceRegistration))
                 .AddClasses(classes => classes.Where(c => c.Name.EndsWith("GrpcClient")))
