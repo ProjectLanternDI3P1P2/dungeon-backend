@@ -6,7 +6,7 @@ WORKDIR /contracts
 COPY --from=reward-contracts . .
 RUN dotnet pack Reward.Contracts/Reward.Contracts.csproj -p:PackageVersion=12.1.0-e.1 --configuration Release --output /local-packages
 COPY --from=combat-contracts Combat.Contracts /combat/Combat.Contracts
-RUN dotnet pack /combat/Combat.Contracts/Combat.Contracts.csproj -p:PackageVersion=7.1.0-e.1 --configuration Release --output /local-packages
+RUN dotnet pack /combat/Combat.Contracts/Combat.Contracts.csproj --configuration Release --output /local-packages
 COPY --from=player-contracts Player.Contracts /player/Player.Contracts
 RUN dotnet pack /player/Player.Contracts/Player.Contracts.csproj --configuration Release --output /local-packages
 COPY --from=leaderboard-contracts Leaderboard.Contracts /leaderboard/Leaderboard.Contracts
