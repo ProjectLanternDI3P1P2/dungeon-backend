@@ -1,5 +1,13 @@
 # Changelog
 
+## [2.21.0](https://github.com/ProjectLanternDI3P1P2/dungeon-backend/compare/v2.20.0...v2.21.0) (2026-12-25)
+
+
+### Added
+
+* **contracts:** automate contract updates and verify releases in dungeon ([23aa5e1](https://github.com/ProjectLanternDI3P1P2/dungeon-backend/commit/23aa5e16b97eb3dfa9e4aa3cf1b31ebc06c90a95))
+* **contracts:** automatiser le cycle des contrats de dungeon ([e856b67](https://github.com/ProjectLanternDI3P1P2/dungeon-backend/commit/e856b67bfbf25456914546071f7f53db6a2353a2))
+
 ## [2.20.0](https://github.com/ProjectLanternDI3P1P2/dungeon-backend/compare/v2.19.0...v2.20.0) (2026-12-25)
 
 
