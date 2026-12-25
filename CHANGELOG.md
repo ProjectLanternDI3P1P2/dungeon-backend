@@ -1,5 +1,20 @@
 # Changelog
 
+## [2.20.0](https://github.com/ProjectLanternDI3P1P2/dungeon-backend/compare/v2.19.0...v2.20.0) (2026-12-25)
+
+
+### Added
+
+* **dungeon:** verify run evidence and publish typed inventory and combat boundaries ([45971d2](https://github.com/ProjectLanternDI3P1P2/dungeon-backend/commit/45971d2c3a26441ed50162b5fc6ba38b373ef1df))
+
+
+### Fixed
+
+* **ci:** allow GitHub to validate the shared contract maintenance jobs ([2ea96d4](https://github.com/ProjectLanternDI3P1P2/dungeon-backend/commit/2ea96d463ffcbd62d08aa16e76ea568e32368f8b))
+* **ci:** unblock contract dependency updates on dev ([03f60b5](https://github.com/ProjectLanternDI3P1P2/dungeon-backend/commit/03f60b59d71b320bc3903958a72cb740fc3e236f))
+* **dungeon:** preserve closed runs and restrict loot to verified victories ([f8f26d5](https://github.com/ProjectLanternDI3P1P2/dungeon-backend/commit/f8f26d58bff95b4b43fd025a2f6012e09cc447e7))
+* **dungeon:** tie inventory and exploration evidence to the run ([ed320cc](https://github.com/ProjectLanternDI3P1P2/dungeon-backend/commit/ed320ccbd2576c25e16462a8b1d8565d20248ec8))
+
 ## [2.19.0](https://github.com/ProjectLanternDI3P1P2/dungeon-backend/compare/v2.18.0...v2.19.0) (2026-12-24)
 
 
