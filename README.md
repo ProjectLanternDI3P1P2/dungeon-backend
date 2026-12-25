@@ -110,7 +110,7 @@ consumers or run **Update contract dependencies** on dev for a single consumer.
 The workflow proposes each new stable major and can merge one approved bot PR
 after checking the latest commit, its complete CI and the exact generated diff.
 Application releases require stable contracts and verified image contents.
-See the [shared contract guide](https://github.com/ProjectLanternDI3P1P2/leaderboard-backend/blob/f7fd22b8f42098cfae909ec24dcdfece5fad9b77/docs/contract-lifecycle.md)
+See the [shared contract guide](https://github.com/ProjectLanternDI3P1P2/leaderboard-backend/blob/036a2c5705b1c8078d4f8ebb1bde5bf1a14ac6ab/docs/contract-lifecycle.md)
 for release matching, local Compose and retention safeguards.
 
 The package page appears after the first release. To let a consuming repository's

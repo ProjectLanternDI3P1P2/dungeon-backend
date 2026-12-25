@@ -23,7 +23,7 @@ jobs:
           fetch-depth: 0
 
       - name: Check release tag, exports and compatibility with the last stable API
-        uses: ProjectLanternDI3P1P2/leaderboard-backend/.github/actions/contracts@d1f7d48b54efc314603a714011fc56ec7f917f1c
+        uses: ProjectLanternDI3P1P2/leaderboard-backend/.github/actions/contracts@d7810f67613f922c164fbb61c94999ebc74c678c
         with:
           operation: compatibility
 

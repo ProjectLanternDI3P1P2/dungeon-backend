@@ -15,4 +15,4 @@ jobs:
       contents: read
       packages: write
       pull-requests: write
-    uses: ProjectLanternDI3P1P2/leaderboard-backend/.github/workflows/_contract-preview.yaml@fa73468cd6a7a4609db52cda55a955653103df11
+    uses: ProjectLanternDI3P1P2/leaderboard-backend/.github/workflows/_contract-preview.yaml@dd3231871c9efcb21d0063c48a27faee18b6a82a
