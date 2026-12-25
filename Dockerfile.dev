@@ -3,15 +3,16 @@ ARG DOTNET_VERSION=10.0
 ARG DOTNET_SDK_PLATFORM=linux/amd64
 FROM --platform=${DOTNET_SDK_PLATFORM} mcr.microsoft.com/dotnet/sdk:${DOTNET_VERSION} AS contracts
 WORKDIR /contracts
-COPY --from=reward-contracts . .
+# BEGIN generated contracts
+COPY --from=player-contracts Player.Contracts Player.Contracts
+RUN dotnet pack Player.Contracts/Player.Contracts.csproj --configuration Release --output /local-packages
+COPY --from=reward-contracts Reward.Contracts Reward.Contracts
 RUN dotnet pack Reward.Contracts/Reward.Contracts.csproj --configuration Release --output /local-packages
-COPY --from=combat-contracts Combat.Contracts /combat/Combat.Contracts
-RUN dotnet pack /combat/Combat.Contracts/Combat.Contracts.csproj --configuration Release --output /local-packages
-COPY --from=player-contracts Player.Contracts /player/Player.Contracts
-RUN dotnet pack /player/Player.Contracts/Player.Contracts.csproj --configuration Release --output /local-packages
-COPY --from=leaderboard-contracts Leaderboard.Contracts /leaderboard/Leaderboard.Contracts
-RUN dotnet pack /leaderboard/Leaderboard.Contracts/Leaderboard.Contracts.csproj \
-    --configuration Release --output /local-packages
+COPY --from=combat-contracts Combat.Contracts Combat.Contracts
+RUN dotnet pack Combat.Contracts/Combat.Contracts.csproj --configuration Release --output /local-packages
+COPY --from=leaderboard-contracts Leaderboard.Contracts Leaderboard.Contracts
+RUN dotnet pack Leaderboard.Contracts/Leaderboard.Contracts.csproj --configuration Release --output /local-packages
+# END generated contracts
 
 FROM --platform=${DOTNET_SDK_PLATFORM} mcr.microsoft.com/dotnet/sdk:${DOTNET_VERSION} AS build
 WORKDIR /src

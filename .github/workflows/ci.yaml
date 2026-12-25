@@ -26,6 +26,15 @@ permissions:
   packages: read
 
 jobs:
+  contracts:
+    name: Contracts
+    permissions:
+      contents: read
+      packages: read
+    uses: ProjectLanternDI3P1P2/leaderboard-backend/.github/workflows/_contract-integrity.yaml@418a185f4174b6c6b31b99c55d7fbe341f8ea164
+    with:
+      phase: ci
+
   lint:
     name: Lint
     uses: ./.github/workflows/_lint.yaml
