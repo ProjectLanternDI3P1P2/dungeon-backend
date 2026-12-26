@@ -8,7 +8,8 @@ namespace Dungeon.Application.Features.DungeonRunUseCase.GetDungeonRunHeroes;
 
 public sealed class GetDungeonRunHeroesQueryHandler(
     IDungeonRunRepository dungeonRunRepository,
-    IHeroAppearanceClient heroAppearanceClient
+    IHeroAppearanceClient heroAppearanceClient,
+    IHeroEquipmentClient? equipmentClient = null
 ) : IRequestHandler<GetDungeonRunHeroesQuery, GetDungeonRunHeroesResult>
 {
     public async Task<GetDungeonRunHeroesResult> Handle(
@@ -39,13 +40,17 @@ public sealed class GetDungeonRunHeroesQueryHandler(
         CancellationToken cancellationToken
     )
     {
-        HeroAppearance? appearance = await heroAppearanceClient.GetAppearanceAsync(
-            heroId,
-            cancellationToken
-        );
+        var look = heroAppearanceClient.GetAppearanceAsync(heroId, cancellationToken);
+        var equipment = equipmentClient?.GetEquipmentAsync(heroId, cancellationToken);
+        HeroAppearance? appearance = await look;
 
-        return appearance is null
-            ? new RunHeroResult(heroId, HeroAppearance.Default, IsDefaultAppearance: true)
-            : new RunHeroResult(heroId, appearance, IsDefaultAppearance: false);
+        return new RunHeroResult(
+            heroId,
+            appearance ?? HeroAppearance.Default,
+            IsDefaultAppearance: appearance is null
+        )
+        {
+            Equipment = equipment is null ? null : await equipment,
+        };
     }
 }

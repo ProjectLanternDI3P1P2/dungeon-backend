@@ -47,6 +47,35 @@ public class GetDungeonRunHeroesQueryHandlerTests
     }
 
     [Fact]
+    public async Task Handle_Party_ReturnsEachHeroesOwnEquipment()
+    {
+        Guid equipped = Guid.NewGuid();
+        Guid empty = Guid.NewGuid();
+        DungeonRun run = StoredRun([equipped, empty]);
+        var sword = new HeroEquipmentItem("SWORD", "Moonblade", "RARE");
+        var equipment = new Mock<IHeroEquipmentClient>();
+        equipment
+            .Setup(client => client.GetEquipmentAsync(equipped, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([sword]);
+        equipment
+            .Setup(client => client.GetEquipmentAsync(empty, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
+
+        var handler = new GetDungeonRunHeroesQueryHandler(
+            _repositoryMock.Object,
+            _appearanceClientMock.Object,
+            equipment.Object
+        );
+        var result = await handler.Handle(
+            new GetDungeonRunHeroesQuery(run.Id),
+            TestContext.Current.CancellationToken
+        );
+
+        result.Heroes.Single(hero => hero.HeroId == equipped).Equipment.Should().Equal(sword);
+        result.Heroes.Single(hero => hero.HeroId == empty).Equipment.Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task Handle_PlayerCannotDescribeTheHero_FallsBackToTheDefaultAppearance()
     {
         // Arrange: unknown hero, Player unreachable or malformed answer all end up as null.

@@ -28,6 +28,11 @@ internal sealed class RunInventoryRecorder : RewardInventoryService.RewardInvent
         return Reply(new CloseRunInventoryReply { Closed = true });
     }
 
+    public override AsyncUnaryCall<ActiveEquipmentReply> GetActiveEquipmentAsync(
+        GetActiveEquipmentRequest request,
+        CallOptions options
+    ) => Reply(new ActiveEquipmentReply { HeroId = request.HeroId });
+
     private AsyncUnaryCall<T> Reply<T>(T response) =>
         new(
             Unavailable
