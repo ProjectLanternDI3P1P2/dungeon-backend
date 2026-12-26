@@ -66,11 +66,12 @@ public sealed class DungeonRunController(
     }
 
     /// <summary>
-    /// The heroes of the run and the appearance chosen for each in Player's hero editor,
+    /// The heroes of the run, their chosen appearance, and what they currently have equipped,
     /// read when the client loads the run. A hero Player cannot describe gets the default
     /// appearance, flagged by <c>isDefaultAppearance</c>, instead of failing the request.
     /// </summary>
     [HttpGet("{runId:guid}/heroes")]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
     public async Task<IActionResult> GetHeroes(Guid runId, CancellationToken cancellationToken)
     {
         logger.Information("Received request to get the heroes of dungeon run {RunId}.", runId);
