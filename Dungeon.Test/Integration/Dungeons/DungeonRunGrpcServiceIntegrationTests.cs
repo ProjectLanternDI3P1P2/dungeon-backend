@@ -136,10 +136,14 @@ public sealed class DungeonRunGrpcServiceIntegrationTests : IAsyncLifetime
         // the endpoint sorts them by hero id.
         RunHeroResult[] expected =
         [
-            new(customized, chosen, false),
-            new(unknown, HeroAppearance.Default, true),
+            new(customized, chosen, false) { Equipment = [] },
+            new(unknown, HeroAppearance.Default, true) { Equipment = [] },
         ];
-        heroes.Heroes.Should().Equal(expected.OrderBy(hero => hero.HeroId));
+        heroes
+            .Heroes.Should()
+            .BeEquivalentTo(expected.OrderBy(hero => hero.HeroId), options =>
+                options.WithStrictOrdering()
+            );
     }
 
     [Fact]
