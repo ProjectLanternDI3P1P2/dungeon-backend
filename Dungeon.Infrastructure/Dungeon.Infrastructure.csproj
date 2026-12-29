@@ -46,7 +46,7 @@
       Aliases="PlayerContracts"
       PrivateAssets="compile"
     />
-    <PackageReference Include="Reward.Contracts" Version="[13.0.0]" />
+    <PackageReference Include="Reward.Contracts" Version="[14.0.0]" />
     <PackageReference Include="Combat.Contracts" Version="[8.0.0]" />
   </ItemGroup>
 </Project>
