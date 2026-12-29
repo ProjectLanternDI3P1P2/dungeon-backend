@@ -1,5 +1,13 @@
 # Changelog
 
+## [2.21.1](https://github.com/ProjectLanternDI3P1P2/dungeon-backend/compare/v2.21.0...v2.21.1) (2026-12-29)
+
+
+### Fixed
+
+* **deps:** promote stable contracts to main (9c2e4678a0) ([536fb2b](https://github.com/ProjectLanternDI3P1P2/dungeon-backend/commit/536fb2b0999a56f16fc03635a8926ce26f558352))
+* **deps:** promote stable contracts to main (9c2e4678a0) ([761bace](https://github.com/ProjectLanternDI3P1P2/dungeon-backend/commit/761bace7eff2b23e1a6efcd3eb2495ae39ce3a00))
+
 ## [2.21.0](https://github.com/ProjectLanternDI3P1P2/dungeon-backend/compare/v2.20.0...v2.21.0) (2026-12-25)
 
 
