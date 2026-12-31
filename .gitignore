@@ -2,6 +2,7 @@ bin/
 obj/
 .vs/
 .vscode/
+.idea/
 
 *.user
 *.suo
@@ -12,11 +13,20 @@ coverage/
 *.trx
 *.coverage
 *.coveragexml
+coverage.xml
+coverage.cobertura.xml
 
 appsettings.Local.json
-.env
 *.Development.local.json
+
+# Local environment values; commit only examples without credentials.
+.env
+.env.*
+!.env.example
+!.env.*.example
 
 logs/
 *.log
-coverage.xml
+
+.DS_Store
+Thumbs.db
