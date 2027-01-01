@@ -7,6 +7,7 @@ using Grpc.Core;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using PlayerContracts::Player.Contracts.V1;
+using Reward.Contracts.V1;
 
 namespace Dungeon.Infrastructure.Grpc.Clients;
 
@@ -20,7 +21,8 @@ namespace Dungeon.Infrastructure.Grpc.Clients;
 public sealed class PlayerHeroGrpcClient(
     PlayerHeroService.PlayerHeroServiceClient client,
     IOptions<PlayerGrpcClientOptions> options,
-    ILogger<PlayerHeroGrpcClient> logger
+    ILogger<PlayerHeroGrpcClient> logger,
+    RewardInventoryService.RewardInventoryServiceClient equipment
 ) : IHeroAppearanceClient, IHeroMaximumsClient
 {
     public async Task<HeroAppearance?> GetAppearanceAsync(
@@ -81,9 +83,51 @@ public sealed class PlayerHeroGrpcClient(
         }
 
         // A hero without mana is valid, a hero without health is not.
-        return reply is { MaxHp: > 0, MaxMana: >= 0 } && IsAbout(reply, heroId)
-            ? new HeroMaximums(reply.MaxHp, reply.MaxMana)
-            : throw new ServiceUnavailableException("Player");
+        if (reply is not { MaxHp: > 0, MaxMana: >= 0 } || !IsAbout(reply, heroId))
+            throw new ServiceUnavailableException("Player");
+        try
+        {
+            var worn = await equipment.GetActiveEquipmentAsync(
+                new GetActiveEquipmentRequest { HeroId = heroId.ToString() },
+                new CallOptions(
+                    deadline: DateTime.UtcNow.AddSeconds(2),
+                    cancellationToken: cancellationToken
+                )
+            );
+            if (!Guid.TryParse(worn.HeroId, out var owner) || owner != heroId)
+                throw new ServiceUnavailableException("Reward");
+            var mods = worn
+                .Slots.Where(x => x.EquippedItem is not null)
+                .Select(x => x.EquippedItem)
+                .DistinctBy(x => x.ItemInstanceId)
+                .SelectMany(x => x.Modifiers)
+                .ToArray();
+            int Stat(string code, int basis = 0)
+            {
+                double Sum(string type) =>
+                    mods.Where(x => x.Stat == code && x.Type == type && double.IsFinite(x.Value))
+                        .Sum(x => x.Value);
+                return (int)
+                    Math.Min(
+                        int.MaxValue,
+                        Math.Round(
+                            Math.Max(0, basis + Sum("FLAT"))
+                                * Math.Max(0, 100 + Sum("PERCENT"))
+                                / 100,
+                            MidpointRounding.AwayFromZero
+                        )
+                    );
+            }
+            return new HeroMaximums(
+                Math.Max(1, Stat("MAX_HP", reply.MaxHp + 6 * Stat("ENDURANCE"))),
+                Stat("MAX_MANA", reply.MaxMana + 3 * Stat("INTELLIGENCE")),
+                Math.Min(50, Stat("HEALING_RECEIVED"))
+            );
+        }
+        catch (RpcException exception) when (!cancellationToken.IsCancellationRequested)
+        {
+            throw new ServiceUnavailableException("Reward", exception);
+        }
     }
 
     private async Task<CombatantSnapshotReply> GetSnapshotAsync(

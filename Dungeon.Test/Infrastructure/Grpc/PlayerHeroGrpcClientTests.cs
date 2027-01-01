@@ -10,12 +10,14 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Moq;
 using PlayerContracts::Player.Contracts.V1;
+using Reward.Contracts.V1;
 
 namespace Dungeon.Test.Infrastructure.Grpc;
 
 public class PlayerHeroGrpcClientTests
 {
     private readonly Mock<PlayerHeroService.PlayerHeroServiceClient> _serviceMock = new();
+    private readonly Mock<RewardInventoryService.RewardInventoryServiceClient> _equipment = new();
     private readonly PlayerHeroGrpcClient _client;
 
     public PlayerHeroGrpcClientTests()
@@ -23,7 +25,8 @@ public class PlayerHeroGrpcClientTests
         _client = new PlayerHeroGrpcClient(
             _serviceMock.Object,
             Options.Create(new PlayerGrpcClientOptions()),
-            NullLogger<PlayerHeroGrpcClient>.Instance
+            NullLogger<PlayerHeroGrpcClient>.Instance,
+            _equipment.Object
         );
     }
 
@@ -176,12 +179,84 @@ public class PlayerHeroGrpcClientTests
         await act.Should().ThrowAsync<RpcException>();
     }
 
+    private void Equipment(ActiveEquipmentReply reply) =>
+        _equipment
+            .Setup(x =>
+                x.GetActiveEquipmentAsync(
+                    It.IsAny<GetActiveEquipmentRequest>(),
+                    It.IsAny<CallOptions>()
+                )
+            )
+            .Returns(
+                new AsyncUnaryCall<ActiveEquipmentReply>(
+                    Task.FromResult(reply),
+                    Task.FromResult(new Metadata()),
+                    () => Status.DefaultSuccess,
+                    () => new Metadata(),
+                    () => { }
+                )
+            );
+
+    [Fact]
+    public async Task Maximums_UseEachEquippedInstanceOnce()
+    {
+        Guid id = Guid.NewGuid();
+        Answer(
+            new CombatantSnapshotReply
+            {
+                HeroId = id.ToString(),
+                MaxHp = 100,
+                MaxMana = 30,
+            }
+        );
+        var item = new EquippedItem
+        {
+            ItemInstanceId = "polearm",
+            Modifiers =
+            {
+                new CombatModifier
+                {
+                    Stat = "ENDURANCE",
+                    Type = "FLAT",
+                    Value = 3,
+                },
+                new CombatModifier
+                {
+                    Stat = "MAX_HP",
+                    Type = "PERCENT",
+                    Value = 10,
+                },
+                new CombatModifier
+                {
+                    Stat = "MAX_MANA",
+                    Type = "FLAT",
+                    Value = 7,
+                },
+            },
+        };
+        Equipment(
+            new ActiveEquipmentReply
+            {
+                HeroId = id.ToString(),
+                Slots =
+                {
+                    new ActiveEquipmentSlot { EquippedItem = item },
+                    new ActiveEquipmentSlot { EquippedItem = item },
+                },
+            }
+        );
+        (await _client.GetMaximumsAsync(id, TestContext.Current.CancellationToken))
+            .Should()
+            .Be(new HeroMaximums(130, 37));
+    }
+
     [Fact]
     public async Task GetMaximumsAsync_HeroWithoutMana_MapsTheReply()
     {
         // Arrange
         Guid heroId = Guid.NewGuid();
         Answer(new CombatantSnapshotReply { HeroId = heroId.ToString(), MaxHp = 99 });
+        Equipment(new ActiveEquipmentReply { HeroId = heroId.ToString() });
 
         // Act
         HeroMaximums maximums = await _client.GetMaximumsAsync(

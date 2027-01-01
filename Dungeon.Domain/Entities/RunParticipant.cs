@@ -92,7 +92,7 @@ public sealed class RunParticipant
     {
         if (effect.Kind == PotionEffectKind.RestoreHp)
         {
-            CurrentHp = Restore(CurrentHp, effect, maximums.Hp);
+            CurrentHp = Restore(CurrentHp, effect, maximums.Hp, maximums.HealingReceived);
         }
         else
         {
@@ -101,8 +101,12 @@ public sealed class RunParticipant
     }
 
     /// <summary>A gauge already above the maximum of Player is left as it is, never lowered.</summary>
-    private static int? Restore(int? current, PotionEffect effect, int maximum) =>
+    private static int? Restore(int? current, PotionEffect effect, int maximum, int bonus = 0) =>
         current < maximum
-            ? (int)Math.Min(maximum, (long)current.Value + effect.Amount(maximum))
+            ? (int)
+                Math.Min(
+                    maximum,
+                    (long)current.Value + (long)effect.Amount(maximum) * (100 + bonus) / 100
+                )
             : current;
 }
