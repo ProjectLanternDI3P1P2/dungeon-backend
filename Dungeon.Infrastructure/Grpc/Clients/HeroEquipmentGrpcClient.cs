@@ -31,7 +31,10 @@ public sealed class HeroEquipmentGrpcClient(
                     .Slots.Where(slot => slot.EquippedItem is not null)
                     .Select(slot => slot.EquippedItem)
                     .DistinctBy(item => item.ItemInstanceId)
-                    .Select(item => new HeroEquipmentItem(item.Type, item.Name, item.Rarity)),
+                    .Select(item => new HeroEquipmentItem(item.Type, item.Name, item.Rarity)
+                    {
+                        VisualKey = item.VisualKey,
+                    }),
             ];
         }
         catch (RpcException exception) when (!cancellationToken.IsCancellationRequested)

@@ -24,6 +24,7 @@ public sealed class HeroEquipmentGrpcClientTests
             Type = "TWO_HANDED_SWORD",
             Name = "Moonblade",
             Rarity = "RARE",
+            VisualKey = "twinblade",
         };
         var reply = new ActiveEquipmentReply
         {
@@ -55,7 +56,14 @@ public sealed class HeroEquipmentGrpcClientTests
         var equipment = await client.GetEquipmentAsync(heroId, token);
 
         if (sameHero)
-            equipment.Should().Equal(new HeroEquipmentItem(sword.Type, sword.Name, sword.Rarity));
+            equipment
+                .Should()
+                .Equal(
+                    new HeroEquipmentItem(sword.Type, sword.Name, sword.Rarity)
+                    {
+                        VisualKey = sword.VisualKey,
+                    }
+                );
         else
             equipment.Should().BeNull();
     }

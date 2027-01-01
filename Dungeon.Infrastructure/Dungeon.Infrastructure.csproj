@@ -1,4 +1,4 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
@@ -46,7 +46,7 @@
       Aliases="PlayerContracts"
       PrivateAssets="compile"
     />
-    <PackageReference Include="Reward.Contracts" Version="[15.0.0]" />
+    <PackageReference Include="Reward.Contracts" Version="[15.1.0]" />
     <PackageReference Include="Combat.Contracts" Version="[8.0.0]" />
   </ItemGroup>
 </Project>
