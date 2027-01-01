@@ -73,7 +73,11 @@ public sealed class RewardGrpcClient(
                     item.Name,
                     item.Rarity,
                     item.Quantity
-                ))
+                )
+                {
+                    Type = item.Type,
+                    VisualKey = item.VisualKey,
+                })
                 .ToList(),
             Guid.TryParse(reply.OpenerHeroId, out Guid openerId) ? openerId : null,
             reply.AlreadyClaimed
