@@ -11,13 +11,13 @@
           "Aliases": "PlayerContracts"
         }
       },
-      "version": "9.0.0"
+      "version": "9.1.0"
     },
     "Reward.Contracts": {
       "projects": {
         "Infrastructure": {}
       },
-      "version": "15.0.0"
+      "version": "15.2.1"
     },
     "Combat.Contracts": {
       "projects": {

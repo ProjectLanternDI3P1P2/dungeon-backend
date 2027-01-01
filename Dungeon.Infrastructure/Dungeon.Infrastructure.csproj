@@ -42,11 +42,11 @@
   <ItemGroup Label="LanternContracts">
     <PackageReference
       Include="Player.Contracts"
-      Version="[9.0.0]"
+      Version="[9.1.0]"
       Aliases="PlayerContracts"
       PrivateAssets="compile"
     />
-    <PackageReference Include="Reward.Contracts" Version="[15.1.0]" />
+    <PackageReference Include="Reward.Contracts" Version="[15.2.1]" />
     <PackageReference Include="Combat.Contracts" Version="[8.0.0]" />
   </ItemGroup>
 </Project>
