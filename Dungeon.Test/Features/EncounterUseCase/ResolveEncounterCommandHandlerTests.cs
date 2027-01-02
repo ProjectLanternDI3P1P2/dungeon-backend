@@ -52,6 +52,54 @@ public sealed class ResolveEncounterCommandHandlerTests
     }
 
     [Fact]
+    public async Task VerifiedGuardian_UsesOnlyTheDefinitionOfTheFrozenBoss()
+    {
+        var arena = DungeonTestData.Arena(
+            ["#######", "#H.X..#", "#######"],
+            new RoomBounds(1, 1, 5, 1)
+        );
+        _provider
+            .Setup(p => p.Get(It.IsAny<Seed>(), It.IsAny<DungeonSettings>(), It.IsAny<int>()))
+            .Returns(arena);
+        var run = DungeonRun.Start(
+            Guid.NewGuid(),
+            Guid.NewGuid(),
+            arena,
+            DateTimeOffset.UtcNow,
+            [new PartyMember(PlayerId, HeroId)],
+            null
+        );
+        for (int i = 0; i < 2; i++)
+            run.MoveHero(
+                Direction.East,
+                arena,
+                MobRules.Default,
+                new EncounterRules(EncounterMode.Combat, 2, 6)
+            );
+        _repository
+            .Setup(r => r.GetByIdAsync(run.Id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(run);
+        var encounter = run.OpenEncounter!;
+        var boss = encounter.BossElementId!.Value;
+        var definition = Guid.NewGuid();
+        var report = Command(run, encounter, Guid.NewGuid(), EncounterOutcome.Won) with
+        {
+            StartedAt = run.StartedAt.AddSeconds(5),
+            EndedAt = run.StartedAt.AddSeconds(8),
+            IsSimulated = false,
+            DefeatedElementIds = [boss],
+            DefeatedDefinitions = new Dictionary<Guid, Guid> { { boss, definition } },
+        };
+        await _handler.Handle(report, TestContext.Current.CancellationToken);
+        var resolved = CombatResolved.Parser.ParseFrom(
+            _published.Single(x => x.RoutingKey == CombatResolvedMessage.RoutingKey).Body
+        );
+        var guardian = Assert.Single(resolved.DefeatedMonsters);
+        Assert.True(guardian.IsBoss);
+        Assert.Equal(definition.ToString(), guardian.MonsterDefinitionId);
+    }
+
+    [Fact]
     public async Task Handle_Won_KeepsTheRunActiveAndKillsThePack()
     {
         DungeonRun run = RunInContact();

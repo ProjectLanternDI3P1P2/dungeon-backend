@@ -77,6 +77,18 @@ public sealed class DungeonCombatGrpcService(
             throw InvalidArgument("started_at and ended_at must be valid timestamps.");
         }
 
+        var definitions = new Dictionary<Guid, Guid>();
+        foreach (var (element, definition) in request.DefeatedDefinitions)
+        {
+            Guid id = ParseUuid(element, "defeated_definitions");
+            if (
+                !defeated.Contains(id)
+                || !definitions.TryAdd(id, ParseUuid(definition, "defeated_definitions"))
+            )
+                throw InvalidArgument(
+                    "Each definition must belong to a distinct defeated element."
+                );
+        }
         string runStatus = await mediator.Send(
             new ResolveEncounterCommand(
                 runId,
@@ -88,7 +100,10 @@ public sealed class DungeonCombatGrpcService(
                 endedAt,
                 startedAt,
                 request.HasIsSimulated ? request.IsSimulated : null
-            ),
+            )
+            {
+                DefeatedDefinitions = definitions,
+            },
             context.CancellationToken
         );
 

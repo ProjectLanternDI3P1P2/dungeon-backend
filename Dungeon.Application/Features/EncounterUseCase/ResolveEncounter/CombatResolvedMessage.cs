@@ -67,14 +67,17 @@ public static class CombatResolvedMessage
             foreach (var id in encounter.MobElementIds)
                 result.DefeatedMonsters.Add(new DefeatedMonster { ElementId = id.ToString("D") });
             if (encounter.BossElementId is { } boss)
-                result.DefeatedMonsters.Add(
-                    new DefeatedMonster
-                    {
-                        ElementId = boss.ToString("D"),
-                        IsBoss = true,
-                        IsFinalGuardian = encounter.Floor + 1 == run.FloorCount,
-                    }
-                );
+            {
+                var guardian = new DefeatedMonster
+                {
+                    ElementId = boss.ToString("D"),
+                    IsBoss = true,
+                    IsFinalGuardian = encounter.Floor + 1 == run.FloorCount,
+                };
+                if (report.DefeatedDefinitions.TryGetValue(boss, out var definition))
+                    guardian.MonsterDefinitionId = definition.ToString("D");
+                result.DefeatedMonsters.Add(guardian);
+            }
         }
 
         return new OutboxMessage

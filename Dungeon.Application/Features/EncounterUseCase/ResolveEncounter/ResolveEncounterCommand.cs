@@ -15,4 +15,8 @@ public sealed record ResolveEncounterCommand(
     DateTimeOffset? EndedAt = null,
     DateTimeOffset? StartedAt = null,
     bool? IsSimulated = null
-) : ICommand<string>;
+) : ICommand<string>
+{
+    public IReadOnlyDictionary<Guid, Guid> DefeatedDefinitions { get; init; } =
+        new Dictionary<Guid, Guid>();
+}
