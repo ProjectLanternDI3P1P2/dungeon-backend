@@ -25,6 +25,7 @@ message DefeatedMonster {
   bool is_boss = 2;
   bool is_mini_boss = 3;
   bool is_final_guardian = 4;
+  optional string monster_definition_id = 5;
 }
 
 // dungeon.progression / dungeon.combat-resolved.v1

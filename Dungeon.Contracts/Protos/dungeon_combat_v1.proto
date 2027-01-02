@@ -56,6 +56,8 @@ message ReportCombatResultRequest {
   google.protobuf.Timestamp started_at = 9;
   // True if Player or Reward data was substituted for any participant.
   optional bool is_simulated = 10;
+  // Dungeon element UUID -> authoritative Combat monster definition UUID.
+  map<string, string> defeated_definitions = 11;
 }
 
 message HeroFinalState {
